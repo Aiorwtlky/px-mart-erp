@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 650">
+<defs><pattern id="city" width="30" height="24" patternUnits="userSpaceOnUse"><path fill="#2b6798" d="M7 0h12v10H7z"/></pattern>
+<pattern id="shelf" width="135" height="63" patternUnits="userSpaceOnUse">
+<path fill="#6da5bd" d="M0 55h135v8H0z"/><path fill="#efb150" d="M3 26h15v27H3zM21 26h15v27H21zM39 26h15v27H39z"/><path fill="#479397" d="M65 16h18v37H65zM86 16h18v37H86zM107 16h18v37H107z"/><path fill="#faf6dc" d="M65 28h60v13H65z"/></pattern>
+<g id="tree"><path fill="#205682" d="M-5 0h10v130H-5z"/><circle cy="-22" r="57" fill="#358b92"/><circle cx="-32" cy="14" r="38" fill="#5ab0a7"/><path stroke="#16496b" stroke-width="5" fill="none" d="M0 95V-42M0 28l-34-34M0 0l29-31"/></g></defs>
+<circle cx="630" cy="154" r="112" fill="#ffd68d"/>
+<path fill="#144e7e" d="M0 175h104v70h57V108h102v131h97v-60h134v126h101v-95h138v-84h67v460H0z"/>
+<path fill="url(#city)" d="M0 184h94v150H0zM171 118h82v151h-82zM610 219h106v90H610zM742 134h58v338h-58z"/>
+<path fill="#255789" d="M0 549h800v101H0z"/><path fill="#6295b5" d="M0 547h800v34H0z"/>
+<path fill="#e7edf2" d="M70 283h624v270H70z"/><path fill="#09294a" d="M694 282l73 47v224h-73z"/>
+<path fill="#ffefce" d="M88 334h586v197H88z"/><path fill="url(#shelf)" d="M88 391h586v140H88z"/>
+<path fill="#8fc8d9" d="M307 346h157v207H307z"/><path fill="#c9e9ee" d="M313 352h98l-98 140zm145 22v65l-71 108h-42z"/>
+<path fill="none" stroke="#144065" stroke-width="9" d="M88 336h586v198H88zM196 336v197m365-197v197M307 553V344h157v209M385 345v208"/>
+<path fill="#1f71b2" d="M48 225h664v111H48z"/><path fill="#08428a" d="M712 225l73 52v102l-73-43z"/>
+<path fill="#eb3939" d="M48 315h664v14H48z"/><path stroke="white" stroke-width="5" d="M48 331h664"/>
+<text x="382" y="289" text-anchor="middle" fill="white" font-size="49" font-weight="900" font-style="italic" font-family="Arial">PX MART</text>
+<use href="#tree" x="59" y="423"/><use href="#tree" x="739" y="438"/>
+<path stroke="#87aaca" stroke-width="5" stroke-dasharray="68 36" d="M0 616h800"/>
+</svg>

@@ -53,9 +53,12 @@ export function isMysqlEnabled(): boolean {
   return process.env.DB_DRIVER === "mysql" || Boolean(process.env.MYSQL_HOST);
 }
 
-function getPool(): Pool {
+export function getPool(): Pool {
   if (!pool) {
     pool = mysql.createPool({
+      serverPublicKey: process.env.MYSQL_SERVER_PUBLIC_KEY
+        ? fs.readFileSync(process.env.MYSQL_SERVER_PUBLIC_KEY, "utf8")
+        : undefined,
       host: process.env.MYSQL_HOST || "127.0.0.1",
       port: Number(process.env.MYSQL_PORT || 3306),
       user: process.env.MYSQL_USER || "pxmart",

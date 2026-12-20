@@ -257,7 +257,7 @@ export async function createStoreDailyClosing(input: {
     actual_e_payment_amount: roundMoney(input.actual_e_payment_amount),
     closing_status: hasVariance ? "PENDING_REVIEW" : "CLOSED",
     closed_by: input.closed_by,
-    reviewed_by: hasVariance ? null : "EMP-004",
+    reviewed_by: hasVariance ? null : input.closed_by,
     closed_at: hasVariance ? null : nowTimestamp(),
   };
 
@@ -283,7 +283,7 @@ export async function createStoreDailyClosing(input: {
         source_type: "DAILY_CLOSING",
         source_id: closing.id,
         description: `${closing.store_id} (${closing.business_date}) 門市日結過帳`,
-        created_by: "EMP-004",
+        created_by: input.closed_by,
         posting_status: "POSTED",
         lines,
       });
@@ -342,6 +342,7 @@ export async function reviewStoreDailyClosing(id: string, reviewerId: string): P
 export function recordSalesPaymentInDb(
   db: ErpDatabase,
   input: {
+    created_by: string;
     order_id: string;
     store_id: string;
     payment_method: SalesPaymentPaymentMethod;
@@ -372,7 +373,7 @@ export function recordSalesPaymentInDb(
     source_type: "SALES",
     source_id: input.order_id,
     description: `${input.order_id} (${input.payment_method}) ${isRefund ? "退款" : "銷售收款"}入帳`,
-    created_by: "EMP-004",
+    created_by: input.created_by,
     posting_status: "POSTED",
     lines: isRefund
       ? [
@@ -388,6 +389,7 @@ export function recordSalesPaymentInDb(
 }
 
 export async function createSalesPayment(input: {
+  created_by: string;
   order_id: string;
   payment_method: SalesPaymentPaymentMethod;
   transaction_type: SalesPaymentTransactionType;
@@ -406,6 +408,7 @@ export async function createSalesPayment(input: {
 export function createAccountsPayableInDb(
   db: ErpDatabase,
   input: {
+    created_by: string;
     supplier_id: string;
     purchase_order_id: string | null;
     store_id?: string | null;
@@ -435,7 +438,7 @@ export function createAccountsPayableInDb(
     source_type: "PURCHASE",
     source_id: ap.id,
     description: `採購驗收應付帳款立帳 (${input.invoice_number})`,
-    created_by: "EMP-004",
+    created_by: input.created_by,
     posting_status: "POSTED",
     lines: [
       { account_id: "COA-1140", debit_amount: ap.invoice_amount, credit_amount: 0, line_description: "進貨驗收存貨入帳" },
@@ -446,6 +449,7 @@ export function createAccountsPayableInDb(
 }
 
 export async function createAccountsPayable(input: {
+  created_by: string;
   supplier_id: string;
   purchase_order_id: string | null;
   invoice_number: string;

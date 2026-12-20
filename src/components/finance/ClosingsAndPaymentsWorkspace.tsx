@@ -1,4 +1,4 @@
-"use client";
+"use client";import {useUser} from "@/components/Session"
 
 import Image from "next/image";
 import { useMemo, useState } from "react";
@@ -11,16 +11,16 @@ import { StatusBadge } from "@/components/ui/StatusBadge";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 
 export function ClosingsAndPaymentsWorkspace() {
-  const { snapshot, busy, notice, clearNotice, mutate } = useErpData();
+  const u=useUser();const { snapshot, busy, notice, clearNotice, mutate } = useErpData();
 
-  const closings = snapshot?.tables.store_daily_closings ?? [];
-  const salesPayments = snapshot?.tables.sales_payments ?? [];
-  const orders = snapshot?.tables.sales_orders ?? [];
-  const orderItems = snapshot?.tables.sales_order_items ?? [];
-  const products = snapshot?.tables.products ?? [];
-  const employees = snapshot?.tables.employees ?? [];
+  const closings = useMemo(()=>snapshot?.tables.store_daily_closings??[],[snapshot]);
+  const salesPayments = useMemo(()=>snapshot?.tables.sales_payments??[],[snapshot]);
+  const orders = useMemo(()=>snapshot?.tables.sales_orders??[],[snapshot]);
+  const orderItems = useMemo(()=>snapshot?.tables.sales_order_items??[],[snapshot]);
+  const products = useMemo(()=>snapshot?.tables.products??[],[snapshot]);
+  const employees = useMemo(()=>snapshot?.tables.employees??[],[snapshot]);
 
-  const [storeId, setStoreId] = useState("STORE-TPE-001");
+  const [storeId, setStoreId] = useState(u.store);
   const [businessDate, setBusinessDate] = useState(todayDate());
   const [openingCash, setOpeningCash] = useState(10000);
   const [systemCash, setSystemCash] = useState(11250);
@@ -96,36 +96,11 @@ export function ClosingsAndPaymentsWorkspace() {
       />
       <FinanceSubNav />
 
-      {/* Finance KPIs */}
-      <div className="mb-6 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        <div className="px-card p-5">
-          <div className="text-xs font-medium text-slate-500">銷售實收累計</div>
-          <div className="mt-1.5 text-2xl font-bold text-px-navy tabular-nums">
-            {formatNtd(snapshot?.kpis.total_sales_collected ?? 0)}
-          </div>
-          <div className="mt-1 text-xs text-slate-500">各通路淨收款金額</div>
-        </div>
-        <div className="px-card p-5">
-          <div className="text-xs font-medium text-slate-500">已過帳會計傳票</div>
-          <div className="mt-1.5 text-2xl font-bold text-slate-900 tabular-nums">
-            {snapshot?.kpis.posted_vouchers_count ?? 0} 張
-          </div>
-          <div className="mt-1 text-xs text-slate-500">已完成借貸平衡檢核</div>
-        </div>
-        <div className="px-card p-5">
-          <div className="text-xs font-medium text-slate-500">待覆核門市日結</div>
-          <div className="mt-1.5 text-2xl font-bold text-amber-700 tabular-nums">
-            {snapshot?.kpis.pending_closings_count ?? 0} 筆
-          </div>
-          <div className="mt-1 text-xs text-slate-500">需主管確認之日結差異</div>
-        </div>
-        <div className="px-card p-5">
-          <div className="text-xs font-medium text-slate-500">應付帳款未付餘額</div>
-          <div className="mt-1.5 text-2xl font-bold text-rose-700 tabular-nums">
-            {formatNtd(snapshot?.kpis.total_ap_outstanding ?? 0)}
-          </div>
-          <div className="mt-1 text-xs text-slate-500">供應商待沖銷貨款餘額</div>
-        </div>
+      <div role="group" aria-label="財務摘要" className="mb-6 flex flex-wrap gap-x-6 gap-y-1 text-sm text-neutral-600 tabular-nums">
+        <span>銷售實收 <strong className="text-px-ink">{formatNtd(snapshot?.kpis.total_sales_collected ?? 0)}</strong></span>
+        <span>已過帳傳票 <strong className="text-px-ink">{snapshot?.kpis.posted_vouchers_count ?? 0} 張</strong></span>
+        <span>待覆核日結 <strong className="text-px-ink">{snapshot?.kpis.pending_closings_count ?? 0} 筆</strong></span>
+        <span>應付未付餘額 <strong className="text-px-ink">{formatNtd(snapshot?.kpis.total_ap_outstanding ?? 0)}</strong></span>
       </div>
 
       {/* Store Daily Closing Form + List */}
@@ -134,9 +109,7 @@ export function ClosingsAndPaymentsWorkspace() {
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
               <h2 className="text-base font-bold text-slate-900">新增門市日結對帳</h2>
-              <p className="mt-0.5 text-xs text-slate-500">
-                核對期初備用金、系統應有金額與實際清點金額；若存在差額將進入主管待覆核。
-              </p>
+              <p className="mt-0.5 text-xs text-slate-500">現金有差額時須由主管覆核。</p>
             </div>
             <button
               type="button"
@@ -158,8 +131,7 @@ export function ClosingsAndPaymentsWorkspace() {
               <div>
                 <label className="mb-1 block text-xs font-semibold text-slate-700">門市</label>
                 <select value={storeId} onChange={(e) => setStoreId(e.target.value)} className="px-input">
-                  <option value="STORE-TPE-001">{getStoreLabel("STORE-TPE-001")}</option>
-                  <option value="STORE-TPE-002">{getStoreLabel("STORE-TPE-002")}</option>
+                  <option value={u.store}>{getStoreLabel(u.store)}</option>
                 </select>
               </div>
               <div>
@@ -211,7 +183,7 @@ export function ClosingsAndPaymentsWorkspace() {
             </div>
 
             <div className="grid gap-3 sm:grid-cols-2">
-              <div className="rounded-lg border border-slate-200 bg-slate-50/70 p-3">
+              <div className="border-t border-neutral-200 py-3">
                 <div className="mb-2 text-xs font-semibold text-slate-700">信用卡對帳</div>
                 <div className="grid grid-cols-2 gap-2">
                   <div>
@@ -239,7 +211,7 @@ export function ClosingsAndPaymentsWorkspace() {
                 </div>
               </div>
 
-              <div className="rounded-lg border border-slate-200 bg-slate-50/70 p-3">
+              <div className="border-t border-neutral-200 py-3">
                 <div className="mb-2 text-xs font-semibold text-slate-700">電子支付對帳</div>
                 <div className="grid grid-cols-2 gap-2">
                   <div>
@@ -427,11 +399,11 @@ export function ClosingsAndPaymentsWorkspace() {
                       <div className="flex items-center gap-3">
                         {firstProd && (
                           <Image
-                            src={getProductImage(firstProd.id)}
+                            src={getProductImage(firstProd.id,firstProd.name)}
                             alt={firstProd.name}
                             width={36}
                             height={36}
-                            className="h-9 w-9 shrink-0 rounded-lg border border-slate-200 object-cover"
+                            className="h-9 w-9 shrink-0 rounded-lg border border-slate-200 object-contain"
                           />
                         )}
                         <div className="min-w-0">
@@ -507,7 +479,7 @@ export function ClosingsAndPaymentsWorkspace() {
               actual_card_amount: Number(actualCard),
               system_e_payment_amount: Number(systemEpay),
               actual_e_payment_amount: Number(actualEpay),
-              closed_by: "EMP-003",
+              closed_by: u.emp,
             },
           });
         }}
@@ -538,7 +510,7 @@ export function ClosingsAndPaymentsWorkspace() {
           void mutate("/api/finance", {
             action: "review_closing",
             id,
-            reviewer_id: "EMP-001",
+            reviewer_id: u.emp,
           });
         }}
       />

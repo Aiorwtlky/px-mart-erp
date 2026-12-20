@@ -1,0 +1,94 @@
+.demoTargets {
+  position: absolute;
+  bottom: 0;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 100%;
+  aspect-ratio: 800/650;
+  max-height: 80%;
+  z-index: 1;
+  pointer-events: none;
+}
+.demoTargets button {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  height: 15%;
+  width: 19%;
+  pointer-events: auto;
+  cursor: pointer;
+  border-radius: 30px;
+  display: grid;
+  place-items: center;
+}
+.demoTargets span {
+  opacity: 0;
+  white-space: nowrap;
+  color: #142280;
+  background: #fff;
+  border: 1px solid #142280;
+  border-radius: 20px;
+  padding: 5px 12px;
+  font-size: 14px;
+  font-weight: bold;
+  box-shadow: 1px 2px #142280;
+  transition: opacity 0.15s;
+}
+.demoTargets button:is(:hover, :focus-visible) span {
+  opacity: 1;
+}
+@media (max-width: 760px) {
+  .demoTargets {
+    width: 40%;
+    right: 0;
+    left: auto;
+    transform: none;
+  }
+  .demoTargets button {
+    min-height: 26px;
+  }
+  .demoTargets span {
+    font-size: 11px;
+    padding: 2px;
+  }
+}
+.storefront:has(.demoTargets) {
+  container-type: size;
+}
+.storefront .demoTargets {
+  width: min(100%, calc(80cqh * 800 / 650));
+}
+@media (max-width: 760px) {
+  .storefront .demoTargets {
+    width: min(40%, calc(80cqh * 800 / 650));
+    right: max(0px, calc(20% - 40cqh * 800 / 650));
+  }
+}
+.demoTargets button {
+  height: 10%;
+}
+.demoPicker {
+  position: absolute;
+  z-index: 2;
+  left: 10%;
+  top: 10%;
+  width: 43%;
+  height: 9%;
+  opacity: 0;
+  cursor: pointer;
+}
+.demoPicker:focus-visible {
+  opacity: 1;
+  color: #142280;
+  background: white;
+  border-radius: 10px;
+}
+@media (max-width: 760px), (hover: none) {
+  .storefront .demoTargets {
+    display: none;
+  }
+  .demoPicker {
+    inset: 0;
+    width: 100%;
+    height: 100%;
+  }
+}

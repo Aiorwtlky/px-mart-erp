@@ -1,4 +1,4 @@
-"use client";
+"use client";import {useUser} from "@/components/Session"
 
 import Image from "next/image";
 import Link from "next/link";
@@ -127,8 +127,8 @@ function findXsgPromoForBatch(
 export function MarketingWorkspace() {
   const { snapshot, loading, busy, notice, clearNotice, mutate } = useErpData();
 
-  const [activeTab, setActiveTab] = useState<MarketingTab>("promotions");
-  const [storeId, setStoreId] = useState("STORE-TPE-001");
+  const u=useUser();const [activeTab, setActiveTab] = useState<MarketingTab>(u.can("promo.read")?"promotions":"pos");
+  const [storeId, setStoreId] = useState(u.store);
   const [clockIso, setClockIso] = useState(CLOCK_PRESETS[1].iso);
 
   // Tab 01: FEFO Replenishment
@@ -160,18 +160,18 @@ export function MarketingWorkspace() {
   const [scrapQty, setScrapQty] = useState(1);
   const [scrapReason, setScrapReason] = useState("過期報廢（冷藏鮮度到期）");
 
-  const products = snapshot?.tables.products ?? [];
-  const batches = snapshot?.tables.product_batches ?? [];
-  const inventory = snapshot?.tables.inventory ?? [];
-  const promotions = snapshot?.tables.promotions ?? [];
-  const orders = snapshot?.tables.sales_orders ?? [];
-  const orderItems = snapshot?.tables.sales_order_items ?? [];
-  const scraps = snapshot?.tables.scrap_records ?? [];
-  const employees = snapshot?.tables.employees ?? [];
-  const replenishments = snapshot?.tables.replenishment_records ?? [];
-  const journalEntries = snapshot?.tables.journal_entries ?? [];
-  const journalLines = snapshot?.tables.journal_entry_lines ?? [];
-  const coaList = snapshot?.tables.chart_of_accounts ?? [];
+  const products = useMemo(()=>snapshot?.tables.products??[],[snapshot]);
+  const batches = useMemo(()=>snapshot?.tables.product_batches??[],[snapshot]);
+  const inventory = useMemo(()=>snapshot?.tables.inventory??[],[snapshot]);
+  const promotions = useMemo(()=>snapshot?.tables.promotions??[],[snapshot]);
+  const orders = useMemo(()=>snapshot?.tables.sales_orders??[],[snapshot]);
+  const orderItems = useMemo(()=>snapshot?.tables.sales_order_items??[],[snapshot]);
+  const scraps = useMemo(()=>snapshot?.tables.scrap_records??[],[snapshot]);
+  const employees = useMemo(()=>snapshot?.tables.employees??[],[snapshot]);
+  const replenishments = useMemo(()=>snapshot?.tables.replenishment_records??[],[snapshot]);
+  const journalEntries = useMemo(()=>snapshot?.tables.journal_entries??[],[snapshot]);
+  const journalLines = useMemo(()=>snapshot?.tables.journal_entry_lines??[],[snapshot]);
+  const coaList = useMemo(()=>snapshot?.tables.chart_of_accounts??[],[snapshot]);
 
   const productMap = useMemo(
     () => new Map(products.map((p) => [p.id, p])),
@@ -534,7 +534,7 @@ export function MarketingWorkspace() {
   }
 
   async function handleCheckout() {
-    if (cartSummary.lines.length === 0 || cartSummary.hasExpired) return;
+    if (!u.can("sales.create")||cartSummary.lines.length === 0 || cartSummary.hasExpired) return;
     const ok = await mutate("/api/marketing", {
       action: "checkout",
       payload: {
@@ -602,34 +602,7 @@ export function MarketingWorkspace() {
       <NoticeBanner notice={notice} onClose={clearNotice} />
 
       {/* Enterprise Header & Store / Clock Controls */}
-      <div className="mb-6 border-b border-slate-200 pb-5">
-        <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
-          <div className="min-w-0">
-            <h1 className="text-xl font-bold tracking-tight text-slate-900 sm:text-2xl">
-              銷售與行銷管理
-            </h1>
-            <p className="mt-1 text-sm text-slate-500">
-              管理門市先到期先出調撥、即期惜食光促銷、POS 與小時達結帳、商品報廢及銷貨財務入帳。
-            </p>
-          </div>
-          <div className="flex flex-wrap items-center gap-2">
-            <select
-              aria-label="選擇門市"
-              value={storeId}
-              onChange={(e) => {
-                setStoreId(e.target.value);
-                setCart([]);
-              }}
-              className="px-input !w-auto text-xs font-semibold"
-            >
-              <option value="STORE-TPE-001">
-                {getStoreLabel("STORE-TPE-001")}
-              </option>
-              <option value="STORE-TPE-002">
-                {getStoreLabel("STORE-TPE-002")}
-              </option>
-            </select>
-            <select
+      <div className="mb-6"><div className="workTabs"><select
               aria-label="門市營業時段"
               value={clockIso}
               onChange={(e) => setClockIso(e.target.value)}
@@ -641,11 +614,6 @@ export function MarketingWorkspace() {
                 </option>
               ))}
             </select>
-          </div>
-        </div>
-
-        {/* 4-Tab Module Navigation */}
-        <div className="mt-5 flex flex-wrap gap-2">
           {(
             [
               { id: "replenishment", label: "門市調撥與上架" },
@@ -659,7 +627,7 @@ export function MarketingWorkspace() {
               },
               { id: "finance", label: "銷貨與報廢財務彙總" },
             ] as const
-          ).map((t) => (
+          ).filter(t=>u.can(({pos:"sales",promotions:"promo",replenishment:"move",finance:"finance"}[t.id])+".read")).map((t) => (
             <button
               key={t.id}
               type="button"
@@ -685,9 +653,7 @@ export function MarketingWorkspace() {
             <h2 className="text-base font-bold text-slate-900">
               門市向倉庫申請要貨與上架（先到期先出）
             </h2>
-            <p className="mt-1 text-xs text-slate-500">
-              系統依批號效期由近至遠自動拆批調撥，已過期批號將自動鎖定禁止上架。
-            </p>
+            <p className="mt-1 text-xs text-slate-500">優先調撥即期商品，過期品禁止上架。</p>
 
             <form onSubmit={handleFefoReplenish} className="mt-4 space-y-4">
               <div>
@@ -761,7 +727,7 @@ export function MarketingWorkspace() {
                 }
                 className="px-btn px-btn-navy w-full"
               >
-                確認依 FEFO 原則調撥上架 ↗︎
+                確認依 FEFO 原則調撥上架
               </button>
             </form>
           </section>
@@ -772,7 +738,7 @@ export function MarketingWorkspace() {
             </h3>
             {fefoPlan.steps.length === 0 ? (
               <div className="mt-4 rounded-xl border border-dashed border-px-ink/40 bg-px-paper/60 p-6 text-center text-xs text-neutral-600">
-                該商品於目前門市倉庫無可用未過期批號（可至「生產模組」驗收進貨，或選擇倉庫有庫存之商品如光泉全脂鮮乳）。
+                門市倉庫沒有可用批號，請先驗收入庫或改選其他商品。
               </div>
             ) : (
               <div className="mt-4 space-y-2.5">
@@ -808,7 +774,7 @@ export function MarketingWorkspace() {
 
             <div className="mt-6 border-t border-px-ink/20 pt-4">
               <h4 className="mb-2 text-xs font-bold uppercase tracking-wider text-neutral-600">
-                近期門市補貨紀錄（replenishment_records）
+                近期門市補貨紀錄
               </h4>
               <div className="overflow-x-auto">
                 <table className="w-full text-left text-xs">
@@ -863,9 +829,7 @@ export function MarketingWorkspace() {
                 <h2 className="text-base font-bold text-slate-900">
                   即期生鮮惜食光促銷管理（距離到期 ≤ 24 小時）
                 </h2>
-                <p className="mt-0.5 text-xs text-slate-500">
-                  剩餘 8 小時內建議 6 折、8 至 24 小時建議 8 折；已過期批號自動鎖定並引導辦理報廢。
-                </p>
+                <p className="mt-0.5 text-xs text-slate-500">8 小時內建議 6 折，8 至 24 小時建議 8 折。過期品須報廢。</p>
               </div>
               <button
                 type="button"
@@ -891,7 +855,7 @@ export function MarketingWorkspace() {
                     return (
                       <div
                         key={item.inv.id}
-                        className={`flex flex-col justify-between rounded-xl border-[1.5px] border-px-ink p-4 ${
+                        className={`flex flex-col justify-between rounded-xl border-[1.5px] border-slate-200 p-4 ${
                           isExp
                             ? "bg-px-blush/60"
                             : is60 || is80
@@ -903,11 +867,11 @@ export function MarketingWorkspace() {
                           <div className="flex items-start justify-between gap-2">
                             <div className="flex items-center gap-2.5">
                               <Image
-                                src={getProductImage(item.prod.id)}
+                                src={getProductImage(item.prod.id,item.prod.name)}
                                 alt={item.prod.name}
                                 width={44}
                                 height={44}
-                                className="h-11 w-11 rounded-lg border border-px-ink object-cover"
+                                className="h-11 w-11 rounded-lg border border-slate-200 object-contain"
                               />
                               <div>
                                 <div className="text-sm font-bold">
@@ -919,7 +883,7 @@ export function MarketingWorkspace() {
                               </div>
                             </div>
                             <span
-                              className={`shrink-0 rounded-full border border-px-ink px-2 py-0.5 text-[11px] font-bold ${
+                              className={`shrink-0 rounded-full border border-slate-200 px-2 py-0.5 text-[11px] font-bold ${
                                 isExp
                                   ? "bg-px-red text-white"
                                   : "bg-px-yellow text-px-ink"
@@ -930,7 +894,7 @@ export function MarketingWorkspace() {
                           </div>
 
                           {/* ESL Electronic Shelf Label */}
-                          <div className="mt-3 flex items-center justify-between rounded-lg border border-px-ink bg-neutral-900 px-3 py-2 text-white">
+                          <div className="mt-3 flex items-center justify-between rounded-lg border border-slate-200 bg-neutral-900 px-3 py-2 text-white">
                             <div>
                               <div className="text-[10px] text-neutral-400">
                                 電子價籤 ESL
@@ -979,14 +943,14 @@ export function MarketingWorkspace() {
                             <button
                               type="button"
                               onClick={() => {
-                                setScrapInvId(item.inv.id);
+                                if(!u.can("sales.edit"))return;setScrapInvId(item.inv.id);
                                 setScrapQty(item.inv.quantity);
                                 setScrapReason("過期報廢（惜食光偵測逾效期）");
                                 setActiveTab("pos");
                               }}
-                              className="w-full rounded-lg border border-px-ink bg-px-red py-1.5 text-xs font-bold text-white"
+                              disabled={!u.can("sales.edit")} className="w-full rounded-lg border border-slate-200 bg-red-50 py-1.5 text-xs font-medium text-red-800"
                             >
-                              一鍵轉開「商品報廢單」→
+                              {u.can("sales.edit")?"建立報廢單":"已過期 · 請通知倉管"}
                             </button>
                           ) : (
                             <div className="grid grid-cols-2 gap-2">
@@ -1002,7 +966,7 @@ export function MarketingWorkspace() {
                                     },
                                   })
                                 }
-                                className={`rounded-lg border border-px-ink py-1.5 text-xs font-bold ${
+                                className={`rounded-lg border border-slate-200 py-1.5 text-xs font-bold ${
                                   is60
                                     ? "bg-px-navy text-white"
                                     : "bg-white hover:bg-px-paper"
@@ -1024,7 +988,7 @@ export function MarketingWorkspace() {
                                     },
                                   })
                                 }
-                                className={`rounded-lg border border-px-ink py-1.5 text-xs font-bold ${
+                                className={`rounded-lg border border-slate-200 py-1.5 text-xs font-bold ${
                                   is80
                                     ? "bg-px-navy text-white"
                                     : "bg-white hover:bg-px-paper"
@@ -1049,7 +1013,7 @@ export function MarketingWorkspace() {
           <div className="grid gap-6 lg:grid-cols-12">
             <section className="px-card p-6 lg:col-span-5">
               <h3 className="text-lg font-bold">
-                新增會員促銷活動（寫入 promotions）
+                新增會員促銷活動
               </h3>
               <div className="mt-3 grid grid-cols-3 gap-2">
                 {(
@@ -1063,7 +1027,7 @@ export function MarketingWorkspace() {
                     key={tpl.id}
                     type="button"
                     onClick={() => switchPromoTemplate(tpl.id)}
-                    className={`rounded-lg border border-px-ink py-2 text-xs font-bold ${
+                    className={`rounded-lg border border-slate-200 py-2 text-xs font-bold ${
                       promoTemplate === tpl.id
                         ? "bg-px-navy text-white"
                         : "bg-white hover:bg-px-paper"
@@ -1153,13 +1117,13 @@ export function MarketingWorkspace() {
                   disabled={busy}
                   className="px-btn px-btn-navy w-full"
                 >
-                  建立並立即啟用促銷活動 ↗︎
+                  建立並立即啟用促銷活動
                 </button>
               </form>
             </section>
 
             <section className="px-card p-6 lg:col-span-7">
-              <h3 className="text-lg font-bold">促銷活動主檔（promotions）</h3>
+              <h3 className="text-lg font-bold">促銷活動主檔</h3>
               <div className="mt-3 space-y-2">
                 {promotions.map((promo) => (
                   <div
@@ -1182,7 +1146,7 @@ export function MarketingWorkspace() {
                           id: promo.id,
                         })
                       }
-                      className={`shrink-0 rounded-full border border-px-ink px-3 py-1 font-bold ${
+                      className={`shrink-0 rounded-md border border-slate-200 px-3 py-1 font-bold ${
                         promo.is_active
                           ? "bg-px-mint"
                           : "bg-white text-neutral-500"
@@ -1247,7 +1211,7 @@ export function MarketingWorkspace() {
                   return (
                     <div
                       key={row.inv.id}
-                      className={`flex flex-col justify-between rounded-xl border-[1.5px] border-px-ink p-3.5 ${
+                      className={`flex flex-col justify-between border-t border-neutral-200 py-3 ${
                         isExp
                           ? "bg-px-blush/50"
                           : inCart > 0
@@ -1257,11 +1221,11 @@ export function MarketingWorkspace() {
                     >
                       <div className="flex items-start gap-2.5">
                         <Image
-                          src={getProductImage(row.prod.id)}
+                          src={getProductImage(row.prod.id,row.prod.name)}
                           alt={row.prod.name}
                           width={44}
                           height={44}
-                          className="h-11 w-11 rounded-lg border border-px-ink object-cover"
+                          className="h-11 w-11 rounded-lg border border-slate-200 object-contain"
                         />
                         <div className="min-w-0 flex-1 text-xs">
                           <div className="font-bold">{row.prod.name}</div>
@@ -1288,20 +1252,20 @@ export function MarketingWorkspace() {
                           <button
                             type="button"
                             onClick={() => {
-                              setScrapInvId(row.inv.id);
+                              if(!u.can("sales.edit"))return;setScrapInvId(row.inv.id);
                               setScrapQty(row.inv.quantity);
                               setScrapReason("過期報廢（POS 攔截逾效期品）");
                             }}
-                            className="w-full rounded-lg border border-px-ink bg-px-red py-1.5 text-xs font-bold text-white"
+                            disabled={!u.can("sales.edit")} className="w-full rounded-lg border border-slate-200 bg-red-50 py-1.5 text-xs font-medium text-red-800"
                           >
-                            已過期禁止結帳・帶入報廢單
+                            {u.can("sales.edit")?"已過期 · 帶入報廢單":"已過期 · 禁止結帳"}
                           </button>
                         ) : (
                           <button
                             type="button"
-                            disabled={inCart >= row.inv.quantity}
+                            disabled={!u.can("sales.create")||inCart >= row.inv.quantity}
                             onClick={() => addToCart(row)}
-                            className="w-full rounded-lg border border-px-ink bg-px-navy py-1.5 text-xs font-bold text-white disabled:opacity-40"
+                            className="w-full rounded-lg border border-slate-200 bg-px-navy py-1.5 text-xs font-bold text-white disabled:opacity-40"
                           >
                             {inCart > 0
                               ? `再加 1 件（購物車已有 ${inCart}）`
@@ -1401,7 +1365,7 @@ export function MarketingWorkspace() {
                                   l.stockRow.inv.quantity
                                 )
                               }
-                              className="h-6 w-6 rounded border border-px-ink bg-white font-bold"
+                              className="h-6 w-6 rounded border border-slate-200 bg-white font-bold"
                             >
                               -
                             </button>
@@ -1417,7 +1381,7 @@ export function MarketingWorkspace() {
                                   l.stockRow.inv.quantity
                                 )
                               }
-                              className="h-6 w-6 rounded border border-px-ink bg-white font-bold"
+                              className="h-6 w-6 rounded border border-slate-200 bg-white font-bold"
                             >
                               +
                             </button>
@@ -1434,17 +1398,17 @@ export function MarketingWorkspace() {
                   </div>
                 )}
 
-                <div className="mt-4 space-y-1.5 rounded-xl border border-px-ink bg-px-ice p-3.5 text-xs font-mono">
+                <div className="mt-4 space-y-1.5 border-t border-neutral-200 py-3 text-xs font-mono">
                   <div className="flex justify-between">
-                    <span>原價小計 (subtotal)</span>
+                    <span>原價小計</span>
                     <span>{formatNtd(cartSummary.subtotal)}</span>
                   </div>
                   <div className="flex justify-between font-bold text-emerald-700">
-                    <span>促銷折讓 (discount)</span>
+                    <span>促銷折讓</span>
                     <span>-{formatNtd(cartSummary.totalDiscount)}</span>
                   </div>
                   <div className="flex justify-between border-t border-px-ink/20 pt-1.5 text-base font-bold text-px-navy">
-                    <span>實收總金額 (final)</span>
+                    <span>實收總金額</span>
                     <span>{formatNtd(cartSummary.finalAmount)}</span>
                   </div>
                   <div className="flex justify-between text-[11px] font-bold text-amber-800">
@@ -1461,7 +1425,7 @@ export function MarketingWorkspace() {
                 <button
                   type="button"
                   disabled={
-                    busy ||
+                    !u.can("sales.create")||busy ||
                     loading ||
                     cartSummary.lines.length === 0 ||
                     cartSummary.hasExpired
@@ -1469,17 +1433,15 @@ export function MarketingWorkspace() {
                   onClick={handleCheckout}
                   className="px-btn px-btn-navy mt-4 w-full"
                 >
-                  確認結帳並扣減批號庫存 ↗︎
+                  確認結帳
                 </button>
               </section>
 
-              {/* Scrap Form */}
+              {u.can("sales.edit")&&
               <section className="px-card p-6">
-                <div className="px-section-label font-bold text-px-red">
-                  SCRAP & LOSS CONTROL
-                </div>
+
                 <h3 className="mt-1 text-lg font-bold">
-                  生鮮／過期商品報廢單（寫入 scrap_records）
+                  生鮮／過期商品報廢單
                 </h3>
                 <form onSubmit={handleScrap} className="mt-3 space-y-3">
                   <div>
@@ -1544,18 +1506,14 @@ export function MarketingWorkspace() {
                     disabled={busy || !activeScrapOption}
                     className="px-btn px-btn-dark w-full"
                   >
-                    提交報廢單並拋轉財務損耗 ↗︎
+                    確認報廢
                   </button>
                 </form>
-              </section>
-            </div>
-          </div>
-
-          {/* Orders & Scraps History */}
+              </section>}</div></div>{/* Orders & Scraps History */}
           <div className="grid gap-6 lg:grid-cols-[1.3fr_0.7fr]">
             <section className="px-card overflow-hidden">
-              <div className="border-b-[1.5px] border-px-ink bg-px-paper px-5 py-3.5">
-                <h3 className="font-bold">門市銷售訂單紀錄（sales_orders）</h3>
+              <div className="border-b-[1.5px] border-slate-200 bg-px-paper px-5 py-3.5">
+                <h3 className="font-bold">門市銷售訂單紀錄</h3>
               </div>
               <div className="overflow-x-auto">
                 <table className="w-full text-left text-xs">
@@ -1612,8 +1570,8 @@ export function MarketingWorkspace() {
             </section>
 
             <section className="px-card overflow-hidden">
-              <div className="border-b-[1.5px] border-px-ink bg-px-blush px-5 py-3.5">
-                <h3 className="font-bold">商品報廢紀錄（scrap_records）</h3>
+              <div className="border-b-[1.5px] border-slate-200 bg-px-blush px-5 py-3.5">
+                <h3 className="font-bold">商品報廢紀錄</h3>
               </div>
               <div className="divide-y divide-neutral-200 p-4">
                 {scraps.map((s) => {
@@ -1654,9 +1612,7 @@ export function MarketingWorkspace() {
                 <h2 className="text-base font-bold text-slate-900">
                   每日銷售總額、折扣折讓與報廢損耗財務彙總
                 </h2>
-                <p className="mt-0.5 text-xs text-slate-500">
-                  每一筆門市結帳與報廢單皆會自動拋轉財務總帳，產生對應之銷貨與報廢損失傳票。
-                </p>
+                <p className="mt-0.5 text-xs text-slate-500">結帳與報廢後自動產生傳票。</p>
               </div>
               <div className="flex flex-wrap gap-2">
                 <button
@@ -1675,59 +1631,19 @@ export function MarketingWorkspace() {
               </div>
             </div>
 
-            <div className="mt-5 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-              <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-4">
-                <div className="text-xs font-semibold text-slate-500">
-                  銷售原價總額
-                </div>
-                <div className="mt-1 text-2xl font-bold tabular-nums text-slate-900">
-                  {formatNtd(financeSummary.grossSales)}
-                </div>
-                <div className="mt-1 text-xs text-slate-500">
-                  門市 {financeSummary.posCount} 筆 · 小時達{" "}
-                  {financeSummary.pxGoCount} 筆
-                </div>
-              </div>
-              <div className="rounded-xl border border-amber-200 bg-amber-50/60 p-4">
-                <div className="text-xs font-semibold text-amber-800">
-                  折扣折讓總金額
-                </div>
-                <div className="mt-1 text-2xl font-bold text-amber-800">
-                  {formatNtd(financeSummary.totalDiscount)}
-                </div>
-                <div className="mt-1 text-[11px] text-neutral-700">
-                  惜食光＋會員促銷累計折讓
-                </div>
-              </div>
-              <div className="rounded-xl border-[1.5px] border-px-ink bg-px-ice p-4">
-                <div className="text-xs font-bold text-px-navy">
-                  實收淨額（final_amount）
-                </div>
-                <div className="mt-1 text-2xl font-bold text-px-navy">
-                  {formatNtd(financeSummary.netSales)}
-                </div>
-                <div className="mt-1 text-[11px] text-neutral-600">
-                  已同步拋轉至 sales_payments
-                </div>
-              </div>
-              <div className="rounded-xl border-[1.5px] border-px-ink bg-px-blush p-4">
-                <div className="text-xs font-bold text-px-red">
-                  過期／破損報廢損耗（cost_loss）
-                </div>
-                <div className="mt-1 text-2xl font-bold text-px-red">
-                  {formatNtd(financeSummary.totalScrapLoss)}
-                </div>
-                <div className="mt-1 text-[11px] text-neutral-700">
-                  共報廢 {financeSummary.totalScrapQty} 件（依進價認列）
-                </div>
-              </div>
-            </div>
+            <div role="group" aria-label="銷售與報廢摘要" className="mt-4 flex flex-wrap gap-x-6 gap-y-1 text-sm text-neutral-600 tabular-nums">
+        <span>銷售原價 <strong className="text-px-ink">{formatNtd(financeSummary.grossSales)}</strong></span>
+        <span>折扣折讓 <strong className="text-px-ink">{formatNtd(financeSummary.totalDiscount)}</strong></span>
+        <span>實收淨額 <strong className="text-px-ink">{formatNtd(financeSummary.netSales)}</strong></span>
+        <span>報廢損耗 <strong className="text-px-ink">{formatNtd(financeSummary.totalScrapLoss)}</strong></span>
+      </div>
+            <p className="mt-2 text-xs text-neutral-600">門市 {financeSummary.posCount} 筆 · 小時達 {financeSummary.pxGoCount} 筆 · 報廢 {financeSummary.totalScrapQty} 件（按進價計算）</p>
           </section>
 
           <section className="px-card overflow-hidden">
-            <div className="border-b-[1.5px] border-px-ink bg-px-paper px-5 py-3.5">
+            <div className="border-b-[1.5px] border-slate-200 bg-px-paper px-5 py-3.5">
               <h3 className="font-bold">
-                行銷模組拋轉生成之財務會計傳票明細（journal_entries & journal_entry_lines）
+                行銷模組拋轉生成之財務會計傳票明細
               </h3>
             </div>
             <div className="divide-y divide-neutral-200 p-5 space-y-5">
@@ -1745,15 +1661,15 @@ export function MarketingWorkspace() {
                   <div key={je.id} className="pt-4 first:pt-0">
                     <div className="mb-2 flex flex-wrap items-center justify-between gap-2 text-xs">
                       <div className="flex items-center gap-2">
-                        <span className="rounded border border-px-ink bg-px-navy px-2 py-0.5 font-mono font-bold text-white">
+                        <span className="rounded border border-slate-200 bg-px-navy px-2 py-0.5 font-mono font-bold text-white">
                           {je.voucher_no}
                         </span>
-                        <span className="rounded border border-px-ink bg-px-yellow px-2 py-0.5 font-bold">
+                        <span className="rounded border border-slate-200 bg-px-yellow px-2 py-0.5 font-bold">
                           {labelZh(je.source_type)}
                         </span>
                         <span className="font-bold">{je.description}</span>
                       </div>
-                      <span className="rounded-full border border-px-ink bg-px-mint px-2.5 py-0.5 font-bold">
+                      <span className="rounded-full border border-slate-200 bg-px-mint px-2.5 py-0.5 font-bold">
                         ✓ 借貸平衡（{formatNtd(dSum)} = {formatNtd(cSum)}）·{" "}
                         {labelZh(je.posting_status)}
                       </span>

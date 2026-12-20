@@ -401,9 +401,9 @@ export default function PxMartHrWorkspace() {
             >
               <div className="t-head">
                 <span>員工主檔與技能標籤</span>
-                <span>↗</span>
+
               </div>
-              <div className="t-sub">正職／PT 混編、收銀／生鮮／堆高機資格</div>
+
             </button>
 
             <button
@@ -413,9 +413,9 @@ export default function PxMartHrWorkspace() {
             >
               <div className="t-head">
                 <span>早晚班排班與請支援收銀</span>
-                <span>↗</span>
+
               </div>
-              <div className="t-sub">班別人力進度、支援呼叫與回報工時</div>
+
             </button>
 
             <button
@@ -425,9 +425,9 @@ export default function PxMartHrWorkspace() {
             >
               <div className="t-head">
                 <span>打卡排班自動計薪</span>
-                <span>↗</span>
+
               </div>
-              <div className="t-sub">底薪／時薪、加班、支援津貼與試算</div>
+
             </button>
 
             <button
@@ -437,9 +437,9 @@ export default function PxMartHrWorkspace() {
             >
               <div className="t-head">
                 <span>財務會計與門市淨利</span>
-                <span>↗</span>
+
               </div>
-              <div className="t-sub">各門市薪資總額拋轉、分攤與真實淨利</div>
+
             </button>
           </div>
 
@@ -468,9 +468,7 @@ export default function PxMartHrWorkspace() {
                 </button>
               </div>
 
-              <div className="panel-desc">
-                點擊技能標籤可模擬認證狀態更新，或按右上角「+ 新增員工」建立新資料。
-              </div>
+              <div className="panel-desc">點選技能標籤可切換模擬認證狀態。</div>
 
               {showAddEmpForm && (
                 <form className="add-emp-box" onSubmit={handleAddEmployee}>
@@ -627,7 +625,7 @@ export default function PxMartHrWorkspace() {
 
             <div className="panel-card">
               <div className="panel-title">證照提醒</div>
-              <div className="panel-desc">檢視即期證照與目前可支援收銀人力。</div>
+
               <div className="item-box">
                 <div className="row-top">
                   <div>
@@ -678,9 +676,7 @@ export default function PxMartHrWorkspace() {
                   {showAddShiftForm ? "收合 ×" : "+ 新增班別"}
                 </button>
               </div>
-              <div className="panel-desc">
-                管理各班別排班人員與收銀資格配置，點擊已排人員標籤可移除，或用下拉選單加入人員。
-              </div>
+              <div className="panel-desc">點選已排班人員可移除班次。</div>
 
               {showAddShiftForm && (
                 <form className="add-emp-box" onSubmit={handleAddShift}>
@@ -786,9 +782,7 @@ export default function PxMartHrWorkspace() {
             {/* 右側工作區：請支援收銀工作區 */}
             <div className="panel-card">
               <div className="panel-title">請支援收銀調度</div>
-              <div className="panel-desc">
-                尖峰時段一鍵呼叫具收銀資格人員支援，回報後自動累積工時與成本歸屬。
-              </div>
+              <div className="panel-desc">回報支援後自動計入工時與成本。</div>
 
               <div className="item-box" style={{ background: "#FAFAFA" }}>
                 <div className="form-grid-2">
@@ -866,7 +860,7 @@ export default function PxMartHrWorkspace() {
                   className="btn-slate"
                   onClick={() => setTab("payroll")}
                 >
-                  前往自動計薪核對工時 ↗
+                  前往自動計薪核對工時
                 </button>
               </div>
 
@@ -915,9 +909,7 @@ export default function PxMartHrWorkspace() {
           <div className="grid-2">
             <div className="panel-card">
               <div className="panel-title">出勤打卡核對與薪資總額</div>
-              <div className="panel-desc">
-                點選人員查看右側薪資拆解，若打卡時數有落差可一鍵同步。
-              </div>
+              <div className="panel-desc">選擇員工查看薪資明細。</div>
 
               {employees.map((e) => {
                 const c = calcEmp(e);
@@ -965,9 +957,7 @@ export default function PxMartHrWorkspace() {
 
             <div className="panel-card">
               <div className="panel-title">薪資明細與試算（{selectedEmp.name}）</div>
-              <div className="panel-desc">
-                調整全勤獎金或支援津貼標準，即時看應發薪資變化。
-              </div>
+
 
               <div className="item-box" style={{ background: "#FAFAFA" }}>
                 <div className="form-grid-2">
@@ -1031,7 +1021,7 @@ export default function PxMartHrWorkspace() {
                 className="btn-slate"
                 onClick={() => setTab("finance")}
               >
-                彙整各門市薪資總額並拋轉財務會計 ↗
+                彙整各門市薪資總額並拋轉財務會計
               </button>
             </div>
           </div>
@@ -1041,9 +1031,7 @@ export default function PxMartHrWorkspace() {
         {tab === "finance" && (
           <div className="panel-card">
             <div className="panel-title">各門市人事薪資總額拋轉財務會計</div>
-            <div className="panel-desc">
-              將各門市人事薪資（含支援分攤）轉入薪資費用支出，並同步預覽門市真實淨利。
-            </div>
+            <div className="panel-desc">試算包含跨店支援費用。</div>
 
             <div className="grid-3">
               {stores.map((st) => {
@@ -1117,7 +1105,7 @@ export default function PxMartHrWorkspace() {
                       style={{ marginTop: 10 }}
                       onClick={() => postToFinance(st.name)}
                     >
-                      {st.posted ? "重新拋轉至財務會計 ↗" : "拋轉至財務會計 ↗"}
+                      {st.posted ? "重新拋轉至財務會計" : "拋轉至財務會計"}
                     </button>
                   </div>
                 );

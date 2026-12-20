@@ -1,4 +1,4 @@
-import { readDb, resetDbToSeed, type ErpDatabase } from "@/lib/db";
+import {  type ErpDatabase } from "@/lib/db";
 import { roundMoney } from "@/lib/formatters";
 import { isMysqlEnabled } from "@/lib/mysql";
 
@@ -27,8 +27,7 @@ export interface ErpSnapshot {
   };
 }
 
-export async function getFullErpSnapshot(): Promise<ErpSnapshot> {
-  const db = await readDb();
+export async function getFullErpSnapshot(db:ErpDatabase): Promise<ErpSnapshot> {
 
   const totalSalesRevenue = roundMoney(db.sales_orders.reduce((s, o) => s + o.final_amount, 0));
   const totalScrapLoss = roundMoney(db.scrap_records.reduce((s, r) => s + r.cost_loss, 0));
@@ -81,9 +80,4 @@ export async function getFullErpSnapshot(): Promise<ErpSnapshot> {
       pending_closings_count: db.store_daily_closings.filter((c) => c.closing_status !== "CLOSED").length,
     },
   };
-}
-
-export async function resetErpDatabase(): Promise<ErpSnapshot> {
-  await resetDbToSeed();
-  return getFullErpSnapshot();
 }

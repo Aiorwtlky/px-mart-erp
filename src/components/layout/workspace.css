@@ -1,0 +1,169 @@
+.workspace {
+  --paper: #f0f0f0;
+  --ink: #1e1e1e;
+  --px-navy: #142280;
+  --px-blue: #4258a6;
+  font-family:
+    "PingFang TC", "Noto Sans TC", "Microsoft JhengHei", system-ui, sans-serif;
+}
+.workspace :is(.panel, .px-card, dialog) {
+  min-width: 0;
+  background: white;
+  border: 1.5px solid #1e1e1e;
+  border-radius: 14px;
+  box-shadow: 3px 4px 0 #1e1e1e;
+}
+.workspace .px-section-label {
+  font:
+    bold 11px/1.5 "Courier New",
+    monospace;
+  letter-spacing: 1px;
+  color: #142280;
+  text-transform: uppercase;
+}
+.workspace main h1:not(.text-2xl),
+.workspace main h2 {
+  font-size: 20px;
+  font-weight: 700;
+  line-height: 1.45;
+  color: inherit;
+}
+.workspace .split {
+  align-items: start;
+  grid-template-columns: minmax(0, 1.22fr) minmax(0, 1fr);
+  gap: 24px;
+}
+.workspace .metrics b,
+.workspace .ink,
+.workspace td button:not(.px-btn) {
+  color: #142280;
+}
+.workspace .metrics a {
+  border-color: #bbb;
+}
+.workspace .rowline {
+  border-color: #d6d6d6;
+}
+.workspace .px-btn {
+  border: 1.5px solid #1e1e1e;
+  border-radius: 6px;
+  padding: 8px 15px;
+  font-weight: 600;
+  color: #1e1e1e;
+  background: #f0f0f0;
+  transition: border-color .15s, color .15s;
+}
+.workspace .px-btn-sm {
+  padding: 5px 12px;
+}
+.workspace .px-btn:is(.px-btn-navy, .px-btn-dark) {
+  background: #1e1e1e;
+  color: white;
+}
+.workspace .px-btn-danger {
+  background: #ffe2de;
+  color: #aa1616;
+}
+.workspace .px-btn:hover:not(:disabled) {
+  border-color: #142280;
+  outline: 1px solid #142280;
+}
+.workspace .px-input {
+  border: 1.5px solid #1e1e1e;
+  border-radius: 8px;
+  background: white;
+  padding: 9px 12px;
+  color: #1e1e1e;
+}
+.workspace :is(input, select, textarea) {
+  max-width: 100%;
+  min-width: 0;
+}
+.workspace table {
+  width: 100%;
+  text-align: left;
+  font-size: 13px;
+}
+.workspace :is(td, th) {
+  padding: 11px 14px;
+  border-bottom: 1px solid #dedede;
+}
+.workspace th {
+  background: #f5f5f5;
+  color: #333;
+  white-space: nowrap;
+}
+.workspace tbody tr:hover {
+  background: #f1f5ff;
+}
+.workspace dialog {
+  width: min(760px, 94vw);
+  max-height: 90vh;
+  padding: 22px;
+  color: inherit;
+}
+.workspace dialog label {
+  display: block;
+  margin: 10px 0;
+}
+.workspace label .px-input {
+  margin-top: 5px;
+}
+.workspace button:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+.workspace .workTabs {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.workspace .workTabs button {
+  border: 1.5px solid #aaa;
+  border-radius: 12px;
+  min-height: 48px;
+  flex: auto;
+  text-align: left;
+  white-space: normal;
+}
+.workspace .workTabs .bg-px-navy {
+  box-shadow: 2px 3px #1e1e1e;
+  border-color: #1e1e1e;
+}
+@media (max-width: 1023px) {
+  .workspace .split {
+    grid-template-columns: 100%;
+  }
+}
+@media (max-width: 640px) {
+  .workspace .px-card {
+    padding-inline: 12px;
+  }
+  .workspace .panel {
+    padding: 14px;
+  }
+  .workspace main {
+    padding-top: 18px;
+  }
+  .workspace .tools {
+    gap: 7px;
+  }
+  .workspace .px-btn {
+    white-space: normal;
+  }
+  .workspace .shelf .px-input {
+    padding-inline: 5px;
+  }
+}
+.workspace .item-box {
+  border:0!important;
+  border-top:1px solid #ddd!important;
+  border-radius:0!important;
+  box-shadow:none!important;
+  background:white!important;
+}
+.workspace .item-box.selected {background:#f1f4ff!important;box-shadow:inset 3px 0 #142280!important}
+.workspace main :is(.panel,.px-card) :is(.panel,.px-card) {border:0;border-top:1px solid #ddd;box-shadow:none;border-radius:0}
+
+.workspace .px-hr-scope button.tag { border-radius: 5px; }
+.workspace main img[src*="pxbox"] { background-color:white;object-fit:contain; }

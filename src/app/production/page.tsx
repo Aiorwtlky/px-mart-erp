@@ -1,189 +1,476 @@
 "use client";
-
+import { useEffect, useState } from "react";
 import Image from "next/image";
-import { useMemo, useState } from "react";
+import { useUser } from "@/components/Session";
 import { useErpData } from "@/hooks/useErpData";
-import { formatNtd, getProductImage, getStoreLabel, labelZh } from "@/lib/formatters";
+import {
+  formatNtd,
+  todayDate,
+  PRODUCT_IMAGE_MAP,
+  labelZh,
+} from "@/lib/formatters";
+import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { NoticeBanner } from "@/components/layout/NoticeBanner";
-import { PageHeader } from "@/components/ui/PageHeader";
-import { StatusBadge } from "@/components/ui/StatusBadge";
-import { ProductionSubNav } from "@/components/production/ProductionSubNav";
+import "./shelf.css";
 
-export default function ProductionInventoryPage() {
-  const { snapshot, loading, notice, clearNotice, refresh } = useErpData();
-  const [search, setSearch] = useState("");
-  const [storeFilter, setStoreFilter] = useState("ALL");
-  const [locFilter, setLocFilter] = useState("ALL");
-  const [tempFilter, setTempFilter] = useState("ALL");
-
-  const products = snapshot?.tables.products ?? [];
-  const batches = snapshot?.tables.product_batches ?? [];
-  const inventory = snapshot?.tables.inventory ?? [];
-
-  const rows = useMemo(() => {
-    const q = search.trim().toLowerCase();
-    return inventory
-      .map((inv) => {
-        const batch = batches.find((b) => b.id === inv.batch_id);
-        const prod = products.find((p) => p.id === batch?.product_id);
-        return { inv, batch, prod };
-      })
-      .filter(({ inv, batch, prod }) => {
-        if (storeFilter !== "ALL" && inv.store_id !== storeFilter) return false;
-        if (locFilter !== "ALL" && inv.storage_location !== locFilter) return false;
-        if (tempFilter !== "ALL" && prod?.storage_type !== tempFilter) return false;
-        if (!q) return true;
-        return (
-          (prod?.name ?? "").toLowerCase().includes(q) ||
-          (batch?.batch_number ?? "").toLowerCase().includes(q) ||
-          (prod?.barcode ?? "").toLowerCase().includes(q)
+import { pxCatalog, pxProduct } from "@/lib/pxCatalog";
+export default function Inventory() {
+  const user = useUser(),
+    { snapshot, notice, refresh, clearNotice, mutate, busy } = useErpData();
+  const [q, query] = useState(""),
+    [temp, setTemp] = useState(""),
+    [expiry, filter] = useState(""),
+    [loc, place] = useState(""),
+    [key, pick] = useState(""),
+    [qty, setQty] = useState(1),
+    [confirm, ask] = useState(false);
+  const [preview, setPreview] = useState(false);
+  const [moved, move] = useState<Record<string, number>>({});
+  useEffect(() => {
+    const params = new URLSearchParams(location.search);
+    query(params.get("q") || "");
+    setPreview(params.get("catalog") === "pxbox");
+  }, []);
+  const d = snapshot?.tables,
+    t = todayDate();
+  const sample = pxCatalog.map(
+    ({
+      id,
+      name,
+      image,
+      sample: [spec, unit, storage_type, warehouse, sales, unit_cost, days],
+    }) => {
+      const n = moved[id] || 0;
+      return {
+        p: { id: String(id), name, barcode: spec, unit, storage_type },
+        b: {
+          id: String(id),
+          batch_number: "PX-" + id.slice(-3),
+          unit_cost,
+          expiry_date: new Date(Date.parse(t) + days * 86400000)
+            .toISOString()
+            .slice(0, 10),
+        },
+        w: warehouse - n,
+        f: sales + n,
+        days,
+        wh: { id: "" },
+        floor: { id: "" },
+        image,
+      };
+    },
+  );
+  const rows = preview
+    ? sample
+    : (d?.product_batches || [])
+        .flatMap((b) => {
+          const p = d?.products.find((x) => x.id === b.product_id),
+            stock = d?.inventory.filter((x) => x.batch_id === b.id) || [];
+          if (!p || !stock.length) return [];
+          const wh = stock.find((i) => i.storage_location === "WAREHOUSE"),
+            floor = stock.find((i) => i.storage_location === "SALES_FLOOR"),
+            w = wh?.quantity ?? 0,
+            f = floor?.quantity ?? 0;
+          const days = b.expiry_date
+            ? (Date.parse(b.expiry_date) - Date.parse(t)) / 86400000
+            : Infinity;
+          return [
+            {
+              p,
+              b,
+              w,
+              f,
+              wh,
+              floor,
+              days,
+              image: pxProduct(p.id, p.name)?.image ?? PRODUCT_IMAGE_MAP[p.id],
+            },
+          ];
+        })
+        .sort(
+          (a, b) =>
+            Number(a.days < 0) - Number(b.days < 0) ||
+            a.days - b.days ||
+            b.w - a.w,
         );
-      })
-      .sort((a, b) => (a.batch?.expiry_date ?? "9999").localeCompare(b.batch?.expiry_date ?? "9999"));
-  }, [inventory, batches, products, search, storeFilter, locFilter, tempFilter]);
-
+  const shown = rows.filter(
+    ({ p, b, days, wh, floor }) =>
+      (!temp || p.storage_type === temp) &&
+      (!loc || (loc === "wh" ? wh : floor)) &&
+      (!expiry || (expiry === "past" ? days < 0 : days >= 0 && days <= 3)) &&
+      [p.name, p.id, p.barcode, b.batch_number, b.id]
+        .join(" ")
+        .toLowerCase()
+        .includes(q.trim().toLowerCase()),
+  );
+  const entries = shown.flatMap((r) => [
+    ...(r.wh && loc !== "floor"
+      ? [{ r, quantity: r.w, storage_location: "WAREHOUSE" }]
+      : []),
+    ...(r.floor && loc !== "wh"
+      ? [{ r, quantity: r.f, storage_location: "SALES_FLOOR" }]
+      : []),
+  ]);
+  const loading = !preview && !d;
+  const x = shown.find((r) => r.b.id === key) || shown[0];
+  const source = x && pxProduct(x.p.id, x.p.name)?.url;
+  function reset() {
+    pick("");
+    setQty(1);
+    ask(false);
+  }
+  function csv() {
+    const matrix = [
+      [
+        "商品編號",
+        "品名",
+        preview ? "規格" : "條碼",
+        "批號",
+        "效期",
+        "倉庫",
+        "賣場",
+        "進貨單價",
+        "存貨成本",
+      ],
+      ...shown.map(({ p, b, w, f }) => [
+        p.id,
+        p.name,
+        p.barcode,
+        b.batch_number,
+        b.expiry_date,
+        w,
+        f,
+        b.unit_cost,
+        (w + f) * b.unit_cost,
+      ]),
+    ];
+    const url = URL.createObjectURL(
+      new Blob(
+        [
+          "\ufeff" +
+            matrix
+              .map((r) =>
+                r
+                  .map(
+                    (s) =>
+                      '"' +
+                      String(s ?? "")
+                        .replace(/^[=+@-]/, " ")
+                        .replaceAll('"', '""') +
+                      '"',
+                  )
+                  .join(","),
+              )
+              .join("\r\n"),
+        ],
+        { type: "text/csv" },
+      ),
+    );
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = (preview ? "全聯展示庫存-" : "門市庫存-") + t + ".csv";
+    a.click();
+    URL.revokeObjectURL(url);
+  }
   return (
-    <div>
+    <div className={preview ? "shelf catalogView" : "shelf"}>
       <NoticeBanner notice={notice} onClose={clearNotice} />
-      <PageHeader
-        title="門市庫存總覽"
-        description="依批號效期與倉庫／賣場雙儲位檢視各門市即時庫存水位與存貨成本。"
-        actions={
-          <button type="button" onClick={() => void refresh()} className="px-btn">
-            重新整理
-          </button>
-        }
-      />
-      <ProductionSubNav />
 
-      {/* Summary KPIs */}
-      <div className="mb-6 grid grid-cols-1 gap-4 sm:grid-cols-3">
-        <div className="px-card p-4">
-          <div className="text-xs font-semibold text-slate-500">在庫總件數</div>
-          <div className="mt-1 text-2xl font-bold text-slate-900 tabular-nums">
-            {loading ? "載入中..." : `${snapshot?.kpis.total_inventory_units ?? 0} 件`}
-          </div>
-        </div>
-        <div className="px-card p-4">
-          <div className="text-xs font-semibold text-slate-500">存貨總成本金額</div>
-          <div className="mt-1 text-2xl font-bold text-px-navy tabular-nums">
-            {loading ? "載入中..." : formatNtd(snapshot?.kpis.total_inventory_cost_value ?? 0)}
-          </div>
-        </div>
-        <div className="px-card p-4">
-          <div className="text-xs font-semibold text-slate-500">目前有效批號數</div>
-          <div className="mt-1 text-2xl font-bold text-slate-900 tabular-nums">
-            {batches.length} 批
-          </div>
-        </div>
-      </div>
-
-      {/* Filters */}
-      <div className="px-card mb-6 p-4">
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
-          <input
-            type="search"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder="搜尋商品名稱、條碼或批號..."
-            className="px-input"
-          />
-          <select value={storeFilter} onChange={(e) => setStoreFilter(e.target.value)} className="px-input">
-            <option value="ALL">全部門市</option>
-            <option value="STORE-TPE-001">台北大安店</option>
-            <option value="STORE-TPE-002">台北信義店</option>
-          </select>
-          <select value={locFilter} onChange={(e) => setLocFilter(e.target.value)} className="px-input">
-            <option value="ALL">全部儲位</option>
-            <option value="SALES_FLOOR">賣場陳列架</option>
-            <option value="WAREHOUSE">門市倉庫</option>
-          </select>
-          <select value={tempFilter} onChange={(e) => setTempFilter(e.target.value)} className="px-input">
-            <option value="ALL">全部溫層</option>
-            <option value="CHILLED">冷藏 0~7°C</option>
-            <option value="FROZEN">冷凍 -18°C</option>
-            <option value="AMBIENT">常溫</option>
-          </select>
-        </div>
-      </div>
-
-      {/* Table */}
-      <section className="px-card overflow-hidden">
-        <div className="flex items-center justify-between border-b border-slate-200 bg-slate-50 px-5 py-3">
-          <h2 className="text-sm font-bold text-slate-900">批號效期與庫存明細</h2>
-          <span className="text-xs text-slate-500 tabular-nums">
-            顯示 {rows.length} / {inventory.length} 筆
-          </span>
-        </div>
-
-        <div className="px-table-wrap">
-          <table className="w-full min-w-[760px] text-left text-sm">
-            <thead className="border-b border-slate-200 bg-slate-50 text-xs text-slate-600">
-              <tr>
-                <th className="whitespace-nowrap px-4 py-3 font-semibold">商品名稱</th>
-                <th className="whitespace-nowrap px-4 py-3 font-semibold">批號與門市</th>
-                <th className="whitespace-nowrap px-4 py-3 font-semibold">儲位</th>
-                <th className="whitespace-nowrap px-4 py-3 font-semibold">有效期限</th>
-                <th className="whitespace-nowrap px-4 py-3 text-right font-semibold">進貨單價</th>
-                <th className="whitespace-nowrap px-4 py-3 text-right font-semibold">現有數量</th>
-                <th className="whitespace-nowrap px-4 py-3 text-right font-semibold">存貨成本</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100 text-xs">
-              {rows.length === 0 ? (
-                <tr>
-                  <td colSpan={7} className="px-4 py-10 text-center text-slate-500">
-                    找不到符合篩選條件的庫存紀錄。
-                  </td>
-                </tr>
-              ) : (
-                rows.map(({ inv, batch, prod }) => (
-                  <tr key={inv.id} className="hover:bg-slate-50">
-                    <td className="px-4 py-3">
-                      <div className="flex items-center gap-3">
-                        {prod && (
-                          <Image
-                            src={getProductImage(prod.id)}
-                            alt={prod.name}
-                            width={36}
-                            height={36}
-                            className="h-9 w-9 shrink-0 rounded-lg border border-slate-200 bg-white object-cover"
-                          />
-                        )}
-                        <div className="min-w-0">
-                          <div className="font-semibold text-slate-900">{prod?.name ?? batch?.product_id}</div>
-                          <div className="text-[11px] text-slate-500">
-                            {prod ? labelZh(prod.storage_type) : ""} · {prod?.barcode}
-                          </div>
-                        </div>
-                      </div>
-                    </td>
-                    <td className="whitespace-nowrap px-4 py-3">
-                      <div className="font-mono font-semibold text-slate-800">{batch?.batch_number}</div>
-                      <div className="text-[11px] text-slate-500">{getStoreLabel(inv.store_id)}</div>
-                    </td>
-                    <td className="whitespace-nowrap px-4 py-3">
-                      <StatusBadge status={inv.storage_location} />
-                    </td>
-                    <td className="whitespace-nowrap px-4 py-3 font-mono text-slate-700">
-                      {batch?.expiry_date ?? "—"}
-                    </td>
-                    <td className="whitespace-nowrap px-4 py-3 text-right tabular-nums">
-                      {formatNtd(batch?.unit_cost ?? 0)}
-                    </td>
-                    <td className="whitespace-nowrap px-4 py-3 text-right font-bold text-slate-900 tabular-nums">
-                      {inv.quantity} {prod?.unit ?? ""}
-                    </td>
-                    <td className="whitespace-nowrap px-4 py-3 text-right font-bold text-px-navy tabular-nums">
-                      {formatNtd((batch?.unit_cost ?? 0) * inv.quantity)}
-                    </td>
-                  </tr>
-                ))
+      <div className="grid items-start gap-6 lg:grid-cols-[1.22fr_1fr]">
+        <section className="px-card p-4 sm:p-6">
+          <div className="flex flex-wrap justify-between items-center gap-2 mt-1">
+            <h2 className="font-bold text-xl">庫存清單</h2>
+            <div className="flex gap-3 text-xs font-semibold">
+              <a href={preview ? "/production" : "/production?catalog=pxbox"}>
+                {preview ? "結束預覽" : "商品預覽"}
+              </a>
+              <button
+                onClick={() => (preview ? location.reload() : void refresh())}
+              >
+                重新整理
+              </button>
+              {user.can("inventory.export") && (
+                <button disabled={!entries.length} onClick={csv}>
+                  匯出 CSV
+                </button>
               )}
-            </tbody>
-          </table>
-        </div>
-      </section>
+            </div>
+          </div>
+          <p className="text-xs text-neutral-600 mt-2 mb-4">
+            {shown.length} 批　共 {entries.reduce((n, i) => n + i.quantity, 0)}{" "}
+            件　存貨成本{" "}
+            {formatNtd(
+              entries.reduce((n, i) => n + i.r.b.unit_cost * i.quantity, 0),
+            )}
+          </p>
+          <div className="grid grid-cols-3 gap-2 mb-4">
+            <input
+              style={{ gridColumn: "1/-1" }}
+              className="px-input"
+              type="search"
+              aria-label="搜尋庫存"
+              placeholder="商品名稱、編號或批號"
+              value={q}
+              onChange={(e) => {
+                query(e.target.value);
+                reset();
+              }}
+            />
+            <select
+              className="px-input"
+              aria-label="溫層"
+              value={temp}
+              onChange={(e) => {
+                setTemp(e.target.value);
+                reset();
+              }}
+            >
+              <option value="">全部溫層</option>
+              <option value="CHILLED">冷藏</option>
+              <option value="FROZEN">冷凍</option>
+              <option value="AMBIENT">常溫</option>
+            </select>
+            <select
+              className="px-input"
+              aria-label="儲位"
+              value={loc}
+              onChange={(e) => {
+                place(e.target.value);
+                reset();
+              }}
+            >
+              <option value="">全部儲位</option>
+              <option value="wh">倉庫</option>
+              <option value="floor">賣場</option>
+            </select>
+            <select
+              className="px-input"
+              aria-label="效期"
+              value={expiry}
+              onChange={(e) => {
+                filter(e.target.value);
+                reset();
+              }}
+            >
+              <option value="">全部效期</option>
+              <option value="soon">三日內到期</option>
+              <option value="past">已過期</option>
+            </select>
+          </div>
+
+          <div className="grid divide-y divide-neutral-200">
+            {shown.map((r) => {
+              const units =
+                (loc === "floor" ? 0 : r.w) + (loc === "wh" ? 0 : r.f);
+              return (
+                <button
+                  type="button"
+                  key={r.b.id}
+                  aria-pressed={x === r}
+                  className="batchRow px-3 py-3 text-left hover:bg-neutral-50"
+                  onClick={() => {
+                    pick(r.b.id);
+                    setQty(1);
+                    if (innerWidth < 1024)
+                      document
+                        .getElementById("slip")
+                        ?.scrollIntoView({ block: "start" });
+                  }}
+                >
+                  <div className="flex items-center gap-3">
+                    {r.image && (
+                      <Image
+                        width={48}
+                        height={48}
+                        className="object-contain w-12 h-12"
+                        src={r.image}
+                        alt=""
+                      />
+                    )}
+                    <div className="flex-1">
+                      <b className="text-sm">{r.p.name}</b>
+                      <div className="text-xs text-neutral-600">
+                        {r.b.batch_number}　{r.b.expiry_date || "無期限"}
+                      </div>
+                    </div>
+                    <span
+                      className={
+                        "rounded-full border border-px-ink text-[11px] px-2 py-1 " +
+                        (r.days <= 3 ? "bg-px-yellow" : "bg-px-mint")
+                      }
+                    >
+                      {r.days < 0
+                        ? "已過期"
+                        : r.days <= 3
+                          ? "即期"
+                          : labelZh(r.p.storage_type)}
+                    </span>
+                  </div>
+                  <div className="mt-2 flex justify-between text-xs">
+                    <span>
+                      門市倉庫　{r.w} {r.p.unit}
+                    </span>
+                    <span>
+                      賣場　{r.f} {r.p.unit}
+                    </span>
+                    <b className="text-px-navy">
+                      {formatNtd(units * r.b.unit_cost)}
+                    </b>
+                  </div>
+                </button>
+              );
+            })}
+            {!x && <p>{loading ? "載入中…" : "查無符合條件的庫存"}</p>}
+          </div>
+        </section>
+        {x && (
+          <section id="slip" className="slip px-card p-6">
+            <h2 className="text-xl font-bold mt-1">批次明細</h2>
+            {source ? (
+              <a
+                className="photoLink"
+                href={source}
+                target="_blank"
+                rel="noreferrer"
+              >
+                <Image
+                  className="photo"
+                  src={x.image}
+                  alt={x.p.name}
+                  width={720}
+                  height={480}
+                  priority
+                />
+                <span>全聯商品頁 ↗</span>
+              </a>
+            ) : (
+              x.image && (
+                <Image
+                  className="photo"
+                  src={x.image}
+                  alt={x.p.name}
+                  width={720}
+                  height={480}
+                  priority
+                />
+              )
+            )}
+            <div className="ticket">
+              <div>
+                {preview ? (
+                  <strong className="specLabel">商品規格</strong>
+                ) : (
+                  <span className="bars" />
+                )}
+                {x.p.barcode}
+              </div>
+              <span>現有庫存</span>
+              <b>{x.w + x.f}</b>
+              {x.p.unit}
+            </div>
+            <div className="tear">
+              <h3 className="font-bold text-lg mt-4">{x.p.name}</h3>
+              <p>
+                {x.b.batch_number}　·　進貨單價 {formatNtd(x.b.unit_cost)}
+              </p>
+              <div className="transfer">
+                <span>
+                  倉庫 <b>{x.w}</b> {x.p.unit}
+                </span>
+                →
+                <span>
+                  賣場 <b>{x.f}</b> {x.p.unit}
+                </span>
+              </div>
+              {x.days < 0 ? (
+                <p className="expiry">已過期，禁止補貨</p>
+              ) : !x.w ? (
+                <p>倉庫無庫存</p>
+              ) : user.can("move.create") ? (
+                <>
+                  <div className="step">
+                    <button
+                      aria-label="減少"
+                      disabled={qty <= 1}
+                      onClick={() => setQty(qty - 1)}
+                    >
+                      −
+                    </button>
+                    <input
+                      aria-label="補貨數量"
+                      type="number"
+                      min={1}
+                      max={x.w}
+                      value={qty || ""}
+                      onChange={(e) => setQty(+e.target.value)}
+                    />
+                    <button
+                      aria-label="增加"
+                      disabled={qty >= x.w}
+                      onClick={() => setQty(qty + 1)}
+                    >
+                      ＋
+                    </button>
+                    <button
+                      disabled={
+                        busy || qty < 1 || qty > x.w || !Number.isInteger(qty)
+                      }
+                      onClick={() => ask(true)}
+                    >
+                      {preview ? "模擬補貨" : "確認補貨"}
+                    </button>
+                  </div>
+                  {qty >= 1 && qty <= x.w && (
+                    <p>
+                      補貨後　倉庫 {x.w - qty} {x.p.unit}　賣場 {x.f + qty}{" "}
+                      {x.p.unit}
+                    </p>
+                  )}
+                </>
+              ) : (
+                <p>有效日期　{x.b.expiry_date}</p>
+              )}
+            </div>
+            <ConfirmDialog
+              open={confirm}
+              title={preview ? "模擬補貨（僅本頁）" : "確認補貨"}
+              description={
+                x.p.name +
+                " · " +
+                x.b.batch_number +
+                "，從倉庫移至賣場 " +
+                qty +
+                " " +
+                x.p.unit
+              }
+              busy={busy}
+              onCancel={() => ask(false)}
+              onConfirm={async () => {
+                ask(false);
+                if (preview) {
+                  move((prev) => ({
+                    ...prev,
+                    [x.p.id]: (prev[x.p.id] || 0) + qty,
+                  }));
+                  setQty(1);
+                  return;
+                }
+                if (
+                  await mutate("/api/production", {
+                    action: "replenish",
+                    payload: {
+                      warehouse_inventory_id: x.wh?.id,
+                      replenishment_qty: qty,
+                      store_id: user.store,
+                    },
+                  })
+                )
+                  setQty(1);
+              }}
+            />
+          </section>
+        )}
+      </div>
     </div>
   );
 }

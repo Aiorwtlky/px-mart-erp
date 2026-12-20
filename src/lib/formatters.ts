@@ -1,17 +1,18 @@
+import {pxProduct} from "./pxCatalog";
 export function roundMoney(value: number): number {
   return Math.round(value * 100) / 100;
 }
 
 export function nowTimestamp(): string {
-  const d = new Date();
+  const d = new Date(Date.now() + 28800000);
   const pad = (n: number) => String(n).padStart(2, "0");
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
+  return `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())} ${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())}:${pad(d.getUTCSeconds())}`;
 }
 
 export function todayDate(): string {
-  const d = new Date();
+  const d = new Date(Date.now() + 28800000);
   const pad = (n: number) => String(n).padStart(2, "0");
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+  return `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())}`;
 }
 
 export function makeId(prefix: string): string {
@@ -39,8 +40,9 @@ export function getStoreLabel(storeId: string | null): string {
   return STORE_DISPLAY_LABELS[storeId] ?? storeId;
 }
 
-export function getProductImage(productId: string): string {
-  return PRODUCT_IMAGE_MAP[productId] ?? "/images/products/fresh-milk.jpg";
+export function getProductImage(productId: string,name=""): string {
+  const item=pxProduct(productId,name);if(item)return item.image;
+  return PRODUCT_IMAGE_MAP[productId] ?? "/images/px-emblem.png";
 }
 
 export function formatNtd(amount: number): string {

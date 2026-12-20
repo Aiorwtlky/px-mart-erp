@@ -1,416 +1,518 @@
 "use client";
-
-import { useMemo, useState } from "react";
+import { useState, useEffect, useRef } from "react";
+import { useUser } from "@/components/Session";
 import { useErpData } from "@/hooks/useErpData";
-import { formatNtd, getStoreLabel, roundMoney, todayDate } from "@/lib/formatters";
+import { todayDate, formatNtd } from "@/lib/formatters";
 import { NoticeBanner } from "@/components/layout/NoticeBanner";
-import { PageHeader } from "@/components/ui/PageHeader";
-import { StatusBadge } from "@/components/ui/StatusBadge";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
-import { ProductionSubNav } from "@/components/production/ProductionSubNav";
-
-export default function ProductionProcurementPage() {
-  const { snapshot, busy, notice, clearNotice, mutate } = useErpData();
-
-  const products = snapshot?.tables.products ?? [];
-  const suppliers = snapshot?.tables.suppliers ?? [];
-  const purchaseOrders = snapshot?.tables.purchase_orders ?? [];
-  const purchaseOrderItems = snapshot?.tables.purchase_order_items ?? [];
-  const receivingRecords = snapshot?.tables.receiving_records ?? [];
-
-  const [storeId, setStoreId] = useState("STORE-TPE-001");
-  const [supplierId, setSupplierId] = useState("SUP-001");
-  const [productId, setProductId] = useState("PROD-MK-002");
-  const [orderedQty, setOrderedQty] = useState(50);
-  const [acceptedQty, setAcceptedQty] = useState(48);
-  const [unitCost, setUnitCost] = useState(55);
-  const [expiryDate, setExpiryDate] = useState(todayDate());
-  const [rejectionReason, setRejectionReason] = useState("外箱微損退回供應商");
-
-  // PR #3 workflow: submit PO -> approve PO -> receive against approved PO
-  const [purchaseId, setPurchaseId] = useState("");
-  const [confirmSubmitPoOpen, setConfirmSubmitPoOpen] = useState(false);
-  const [approvePoId, setApprovePoId] = useState<string | null>(null);
-  const [confirmReceiveOpen, setConfirmReceiveOpen] = useState(false);
-
-  const receivingOrders = useMemo(() => {
-    return purchaseOrders.filter(
-      (o) =>
-        o.store_id === storeId &&
-        (o.order_status === "APPROVED" || o.order_status === "PARTIALLY_RECEIVED") &&
-        purchaseOrderItems.filter((i) => i.purchase_order_id === o.id).length === 1
-    );
-  }, [purchaseOrders, purchaseOrderItems, storeId]);
-
-  const activePo = receivingOrders.find((o) => o.id === purchaseId) ?? receivingOrders[0];
-  const rejectedQty = Math.max(0, orderedQty - acceptedQty);
-  const acceptedTotal = roundMoney(acceptedQty * unitCost);
-  const selectedSupplier = suppliers.find((s) => s.id === supplierId);
-  const selectedProduct = products.find((p) => p.id === productId);
-  const approvePoTarget = purchaseOrders.find((p) => p.id === approvePoId);
-
-  async function submitNewPo() {
-    const ok = await mutate("/api/production", {
-      action: "submit_purchase",
-      payload: {
-        supplier_id: supplierId,
-        store_id: storeId,
-        employee_id: "EMP-002",
-        product_id: productId,
-        ordered_qty: Number(orderedQty),
-        unit_cost: Number(unitCost),
-      },
-    });
-    if (ok) setConfirmSubmitPoOpen(false);
-  }
-
-  async function confirmApprovePo() {
-    if (!approvePoTarget) return;
-    const ok = await mutate("/api/production", {
-      action: "approve_purchase",
-      payload: { id: approvePoTarget.id },
-    });
-    if (ok) {
-      setPurchaseId(approvePoTarget.id);
-      setApprovePoId(null);
+const status: Record<string, string> = {
+  DRAFT: "草稿",
+  SUBMITTED: "待審核",
+  APPROVED: "待到貨",
+  PARTIALLY_RECEIVED: "部分到貨",
+  RECEIVED: "已驗收",
+  CANCELLED: "已取消",
+};
+const empty = { product_id: "", ordered_qty: 1, unit_cost: 0 };
+export default function Orders() {
+  const u = useUser(),
+    { snapshot, mutate, notice, clearNotice, busy } = useErpData();
+  const [q, search] = useState(""),
+    [filter, select] = useState(""),
+    [id, pick] = useState(""),
+    [line, receive] = useState(""),
+    [items, set] = useState([empty]),
+    [confirm, ask] = useState<any>(),
+    [page, go] = useState(0),
+    [qty, change] = useState(1),
+    [reject, refuse] = useState(0);
+  const dlg = useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    const p = new URLSearchParams(location.search);
+    search(p.get("q") || "");
+    select(p.get("status") || "");
+  }, []);
+  useEffect(() => {
+    if (id) dlg.current?.showModal();
+    else dlg.current?.close();
+  }, [id]);
+  if (!snapshot) return <p>{notice?.text || "載入中…"}</p>;
+  const d = snapshot.tables,
+    open = (s: string) => ["APPROVED", "PARTIALLY_RECEIVED"].includes(s),
+    supplier = (id: string) => d.suppliers.find((x) => x.id === id)?.name,
+    product = (id: string) => d.products.find((x) => x.id === id)?.name;
+  const rows = d.purchase_orders.filter(
+    (x) =>
+      (!filter ||
+        (filter === "open"
+          ? open(x.order_status)
+          : filter === x.order_status)) &&
+      (x.id + supplier(x.supplier_id) + x.employee_id)
+        .toLowerCase()
+        .includes(q.toLowerCase()),
+  );
+  const po = d.purchase_orders.find((x) => x.id === id),
+    lines = d.purchase_order_items.filter((x) => x.purchase_order_id === id);
+  const arrived = (i: string) =>
+    d.receiving_records
+      .filter((x) => x.purchase_order_item_id === i)
+      .reduce((n, x) => n + x.received_qty, 0);
+  const send = async (action: string, payload: object) => {
+    if (await mutate("/api/production", { action, payload })) {
+      pick("");
+      receive("");
+      set([empty]);
+      go(0);
     }
-  }
-
-  async function submitProcurement() {
-    if (!activePo) return;
-    const ok = await mutate("/api/production", {
-      action: "purchase_receive",
-      payload: {
-        purchase_order_id: activePo.id,
-        supplier_id: supplierId,
-        store_id: storeId,
-        employee_id: "EMP-002",
-        product_id: productId,
-        ordered_qty: Number(orderedQty),
-        unit_cost: Number(unitCost),
-        accepted_qty: Number(acceptedQty),
-        rejected_qty: Number(rejectedQty),
-        expiry_date: expiryDate || todayDate(),
-        rejection_reason: rejectedQty > 0 ? rejectionReason : null,
-      },
-    });
-    if (ok) setConfirmReceiveOpen(false);
-  }
-
+    ask(null);
+  };
+  const buttons = (a: string, label: string) => (
+    <button
+      type="button"
+      className="px-btn"
+      disabled={busy}
+      onClick={() => {
+        dlg.current?.close();
+        ask({ a, label });
+      }}
+    >
+      {label}
+    </button>
+  );
+  const banner = <NoticeBanner notice={notice} onClose={clearNotice} />;
   return (
-    <div>
-      <NoticeBanner notice={notice} onClose={clearNotice} />
-      <PageHeader
-        title="採購與到貨驗收"
-        description="依序執行「建立採購申請 → 主管核准採購 → 到貨品檢驗收入庫」，允收品項自動入庫並立應付貨款。"
-      />
-      <ProductionSubNav />
-
-      <div className="grid grid-cols-1 gap-6 xl:grid-cols-[0.95fr_1.05fr]">
-        {/* Procurement & Receiving Form */}
-        <section className="px-card min-w-0 p-5 sm:p-6">
-          <h2 className="text-base font-bold text-slate-900">採購下單與到貨驗收作業</h2>
-          <p className="mt-1 text-xs text-slate-500">
-            可先送出採購單並由主管核准，再選擇已核准採購單執行到貨驗收；退貨數由「到貨數 − 允收數」自動計算。
-          </p>
-
+    <>
+      <div className="tools">
+        <h1 className="mr-auto">採購與到貨驗收</h1>
+        {u.can("procure.create") && (
+          <button
+            className="px-btn px-btn-navy"
+            onClick={() => {
+              clearNotice();
+              pick("new");
+            }}
+          >
+            ＋ 新增採購單
+          </button>
+        )}
+      </div>
+      {!id && banner}
+      <section className="panel">
+        <div className="tools">
+          <input
+            type="search"
+            className="px-input"
+            placeholder="單號、供應商或員工編號"
+            value={q}
+            onChange={(e) => {
+              search(e.target.value);
+              go(0);
+            }}
+          />
+          <select
+            className="px-input"
+            aria-label="採購狀態"
+            value={filter}
+            onChange={(e) => {
+              select(e.target.value);
+              go(0);
+            }}
+          >
+            <option value="">全部狀態</option>
+            <option value="open">尚待交貨</option>
+            {Object.entries(status).map(([s, v]) => (
+              <option key={s} value={s}>
+                {v}
+              </option>
+            ))}
+          </select>
+          <button
+            className="ink"
+            onClick={() => {
+              search("");
+              select("");
+              go(0);
+            }}
+          >
+            清除
+          </button>
+        </div>
+        <div className="overflow-auto">
+          <table className="whitespace-nowrap">
+            <thead>
+              <tr>
+                {[
+                  "採購單號",
+                  "供應商",
+                  "建立人",
+                  "預計到貨",
+                  "採購金額",
+                  "狀態",
+                  "操作",
+                ].map((n) => (
+                  <th className={n === "採購金額" ? "text-right" : ""} key={n}>
+                    {n}
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {rows.slice(page * 15, page * 15 + 15).map((x) => (
+                <tr key={x.id}>
+                  <td>
+                    <b>{x.id}</b>
+                    <small className="block sub">{x.order_date}</small>
+                  </td>
+                  <td>{supplier(x.supplier_id)}</td>
+                  <td>{x.employee_id}</td>
+                  <td>{x.expected_delivery_date}</td>
+                  <td className="text-right">{formatNtd(x.total_amount)}</td>
+                  <td
+                    className={
+                      open(x.order_status)
+                        ? "ink"
+                        : x.order_status === "SUBMITTED"
+                          ? "text-amber-700"
+                          : "text-slate-600"
+                    }
+                  >
+                    {status[x.order_status]}
+                  </td>
+                  <td>
+                    <button
+                      onClick={() => {
+                        clearNotice();
+                        pick(x.id);
+                        receive("");
+                      }}
+                    >
+                      {open(x.order_status) && u.can("receive.create")
+                        ? "驗收"
+                        : "明細"}{" "}
+                      ›
+                    </button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+        <div className="tools mt-4">
+          <span className="mr-auto sub">
+            {rows.length ? "共 " + rows.length + " 筆" : "查無符合條件的採購單"}
+          </span>
+          <button disabled={!page} onClick={() => go(page - 1)}>
+            上一頁
+          </button>
+          {page + 1}
+          <button
+            disabled={(page + 1) * 15 >= rows.length}
+            onClick={() => go(page + 1)}
+          >
+            下一頁
+          </button>
+        </div>
+      </section>
+      <dialog ref={dlg} onCancel={() => pick("")}>
+        <div className="tools">
+          <h2 className="mr-auto">
+            {po ? po.id + "　" + status[po.order_status] : "新增採購單"}
+          </h2>
+          <button type="button" onClick={() => pick("")}>
+            關閉 ×
+          </button>
+        </div>
+        {banner}
+        {id === "new" && (
           <form
             onSubmit={(e) => {
               e.preventDefault();
-              if (!activePo) return;
-              setConfirmReceiveOpen(true);
+              const submit = (e.nativeEvent as SubmitEvent)
+                .submitter as HTMLButtonElement;
+              void send(submit.value, {
+                ...Object.fromEntries(new FormData(e.currentTarget)),
+                items,
+              });
             }}
-            className="mt-4 space-y-4 text-sm"
           >
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-              <div>
-                <label className="mb-1 block text-xs font-semibold text-slate-700">收貨門市 *</label>
-                <select value={storeId} onChange={(e) => setStoreId(e.target.value)} className="px-input">
-                  <option value="STORE-TPE-001">台北大安店</option>
-                  <option value="STORE-TPE-002">台北信義店</option>
+            <div className="fields">
+              <label>
+                供應商
+                <select required name="supplier_id" className="px-input">
+                  <option value="">選擇供應商</option>
+                  {d.suppliers
+                    .filter((x) => x.supplier_status === "ACTIVE")
+                    .map((x) => (
+                      <option key={x.id} value={x.id}>
+                        {x.name}
+                      </option>
+                    ))}
                 </select>
-              </div>
-              <div>
-                <label className="mb-1 block text-xs font-semibold text-slate-700">供應商 *</label>
-                <select value={supplierId} onChange={(e) => setSupplierId(e.target.value)} className="px-input">
-                  {suppliers.map((s) => (
-                    <option key={s.id} value={s.id}>
-                      {s.name}
-                    </option>
-                  ))}
-                </select>
-              </div>
-            </div>
-
-            <div>
-              <label className="mb-1 block text-xs font-semibold text-slate-700">採購商品 *</label>
-              <select value={productId} onChange={(e) => setProductId(e.target.value)} className="px-input">
-                {products.map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {p.name}（售價 {formatNtd(p.selling_price)}）
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-              <div>
-                <label className="mb-1 block text-xs font-semibold text-slate-700">訂購／到貨數 *</label>
+              </label>
+              <label>
+                預計到貨日
                 <input
-                  type="number"
-                  min={1}
-                  required
-                  value={orderedQty}
-                  onChange={(e) => {
-                    const next = Math.max(1, Number(e.target.value));
-                    setOrderedQty(next);
-                    if (acceptedQty > next) setAcceptedQty(next);
-                  }}
-                  className="px-input tabular-nums"
-                />
-              </div>
-              <div>
-                <label className="mb-1 block text-xs font-semibold text-slate-700">允收數量 *</label>
-                <input
-                  type="number"
-                  min={0}
-                  max={orderedQty}
-                  required
-                  value={acceptedQty}
-                  onChange={(e) => setAcceptedQty(Math.min(orderedQty, Math.max(0, Number(e.target.value))))}
-                  className="px-input tabular-nums"
-                />
-              </div>
-              <div>
-                <label className="mb-1 block text-xs font-semibold text-slate-700">退貨數量</label>
-                <div className="px-input flex items-center bg-slate-50 font-semibold text-slate-700 tabular-nums">
-                  {rejectedQty}
-                </div>
-              </div>
-            </div>
-
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-              <div>
-                <label className="mb-1 block text-xs font-semibold text-slate-700">進貨單價 *</label>
-                <input
-                  type="number"
-                  min={1}
-                  step="0.01"
-                  required
-                  value={unitCost}
-                  onChange={(e) => setUnitCost(Number(e.target.value))}
-                  className="px-input tabular-nums"
-                />
-              </div>
-              <div>
-                <label className="mb-1 block text-xs font-semibold text-slate-700">批號有效期限 *</label>
-                <input
+                  name="expected_delivery_date"
                   type="date"
                   required
-                  value={expiryDate}
-                  onChange={(e) => setExpiryDate(e.target.value)}
+                  min={todayDate()}
+                  defaultValue={todayDate()}
                   className="px-input"
                 />
-              </div>
+              </label>
             </div>
-
-            {rejectedQty > 0 && (
-              <div>
-                <label className="mb-1 block text-xs font-semibold text-slate-700">退貨原因 *</label>
-                <input
-                  type="text"
-                  required
-                  value={rejectionReason}
-                  onChange={(e) => setRejectionReason(e.target.value)}
-                  className="px-input"
-                />
+            {items.map((x, i) => (
+              <div key={i} className="rowline">
+                <label className="flex-1">
+                  商品
+                  <select
+                    required
+                    className="px-input"
+                    value={x.product_id}
+                    onChange={(e) =>
+                      set(
+                        items.map((y) =>
+                          y === x ? { ...x, product_id: e.target.value } : y,
+                        ),
+                      )
+                    }
+                  >
+                    <option value="">請選擇</option>
+                    {d.products
+                      .filter((y) => y.is_active)
+                      .map((y) => (
+                        <option key={y.id} value={y.id}>
+                          {y.name}
+                        </option>
+                      ))}
+                  </select>
+                </label>
+                {(["ordered_qty", "unit_cost"] as const).map((k) => (
+                  <label className="w-24" key={k}>
+                    {k === "ordered_qty" ? "數量" : "進貨單價"}
+                    <input
+                      className="px-input"
+                      type="number"
+                      required
+                      step={k === "ordered_qty" ? 1 : 0.01}
+                      min={k === "ordered_qty" ? 1 : 0.01}
+                      value={x[k] || ""}
+                      onChange={(e) =>
+                        set(
+                          items.map((y) =>
+                            y === x ? { ...x, [k]: +e.target.value } : y,
+                          ),
+                        )
+                      }
+                    />
+                  </label>
+                ))}
+                <button
+                  type="button"
+                  disabled={items.length === 1}
+                  onClick={() => set(items.filter((y) => x !== y))}
+                >
+                  移除
+                </button>
               </div>
-            )}
-
-            {/* Step 1: Submit New PO */}
-            <div className="rounded-lg border border-slate-200 bg-slate-50 p-3.5">
-              <div className="mb-2 text-xs font-bold text-slate-800">步驟一：建立新採購申請單</div>
+            ))}
+            <div className="rowline">
               <button
                 type="button"
-                disabled={busy}
-                onClick={() => setConfirmSubmitPoOpen(true)}
-                className="px-btn w-full"
+                className="ink"
+                onClick={() => set([...items, { ...empty }])}
               >
-                送出採購單（待主管核准）
+                ＋ 新增商品
               </button>
+              <b>
+                合計{" "}
+                {formatNtd(
+                  items.reduce((n, x) => n + x.ordered_qty * x.unit_cost, 0),
+                )}
+              </b>
             </div>
-
-            {/* Step 2: Select Approved PO & Receive */}
-            <div className="space-y-3 rounded-lg border border-blue-200 bg-blue-50/50 p-3.5">
-              <div className="text-xs font-bold text-px-navy">步驟二：選擇已核准採購單執行到貨驗收</div>
-              <select
-                value={activePo?.id ?? ""}
-                onChange={(e) => setPurchaseId(e.target.value)}
-                className="px-input"
-              >
-                <option value="">
-                  {receivingOrders.length === 0 ? "目前無待驗收採購單，請先建立並核准" : "請選擇待驗收採購單"}
-                </option>
-                {receivingOrders.map((o) => {
-                  const item = purchaseOrderItems.find((i) => i.purchase_order_id === o.id);
-                  const arrived = item
-                    ? receivingRecords
-                        .filter((r) => r.purchase_order_item_id === item.id)
-                        .reduce((sum, r) => sum + r.received_qty, 0)
-                    : 0;
-                  const prodName = item ? products.find((p) => p.id === item.product_id)?.name : "";
-                  const remaining = item ? Math.max(0, item.ordered_qty - arrived) : 0;
-                  return (
-                    <option key={o.id} value={o.id}>
-                      {prodName} · {o.id} · 尚欠 {remaining} 件
-                    </option>
-                  );
-                })}
-              </select>
-
-              <div className="flex items-center justify-between rounded-lg border border-slate-200 bg-white px-3.5 py-2.5 text-sm">
-                <span className="text-slate-600">本次允收應付總額</span>
-                <span className="text-base font-bold text-px-navy tabular-nums">{formatNtd(acceptedTotal)}</span>
-              </div>
-
-              <button type="submit" disabled={busy || !activePo} className="px-btn px-btn-navy w-full">
-                完成驗收入庫並立應付貨款
+            <div className="tools mt-6 justify-end">
+              <button disabled={busy} className="px-btn" value="save_purchase">
+                儲存草稿
               </button>
+              {u.can("procure.submit") && (
+                <button
+                  value="submit_purchase"
+                  disabled={busy}
+                  className="px-btn px-btn-navy"
+                >
+                  送出審核
+                </button>
+              )}
             </div>
           </form>
-        </section>
-
-        {/* Purchase & Receiving History */}
-        <section className="px-card min-w-0 overflow-hidden">
-          <div className="border-b border-slate-200 bg-slate-50 px-5 py-3.5">
-            <h2 className="text-sm font-bold text-slate-900">採購單清單與核准作業</h2>
-          </div>
-
-          <div className="px-table-wrap">
-            <table className="w-full min-w-[460px] text-left text-xs">
-              <thead className="border-b border-slate-200 bg-slate-50 text-slate-600">
-                <tr>
-                  <th className="whitespace-nowrap px-3.5 py-2.5 font-semibold">採購單號 / 門市</th>
-                  <th className="whitespace-nowrap px-3.5 py-2.5 font-semibold">供應商</th>
-                  <th className="whitespace-nowrap px-3.5 py-2.5 text-right font-semibold">總金額</th>
-                  <th className="whitespace-nowrap px-3.5 py-2.5 font-semibold">狀態與核准</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100">
-                {purchaseOrders.map((po) => {
-                  const sup = suppliers.find((s) => s.id === po.supplier_id);
-                  return (
-                    <tr key={po.id} className="hover:bg-slate-50">
-                      <td className="whitespace-nowrap px-3.5 py-3">
-                        <div className="font-mono font-semibold text-px-navy">{po.id}</div>
-                        <div className="text-[11px] text-slate-500">
-                          {getStoreLabel(po.store_id)} · {po.order_date}
-                        </div>
-                      </td>
-                      <td className="px-3.5 py-3 font-medium text-slate-800">{sup?.name ?? po.supplier_id}</td>
-                      <td className="whitespace-nowrap px-3.5 py-3 text-right font-bold tabular-nums">
-                        {formatNtd(po.total_amount)}
-                      </td>
-                      <td className="whitespace-nowrap px-3.5 py-3">
-                        <div className="flex flex-wrap items-center gap-1.5">
-                          <StatusBadge status={po.order_status} />
-                          {po.order_status === "SUBMITTED" && (
-                            <button
-                              type="button"
-                              disabled={busy}
-                              onClick={() => setApprovePoId(po.id)}
-                              className="px-btn px-btn-navy !px-2.5 !py-1 text-[11px]"
-                            >
-                              核准採購
-                            </button>
-                          )}
-                        </div>
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
-
-          <div className="border-t border-slate-200 px-5 py-4">
-            <h3 className="mb-3 text-xs font-bold text-slate-700">驗收品檢明細</h3>
-            <div className="space-y-2">
-              {receivingRecords.map((rv) => (
-                <div
-                  key={rv.id}
-                  className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-xs"
-                >
-                  <div>
-                    <div className="font-mono font-semibold text-slate-900">{rv.id}</div>
-                    <div className="text-[11px] text-slate-500">
-                      到貨 {rv.received_qty} · 允收 {rv.accepted_qty} · 退貨 {rv.rejected_qty}
-                      {rv.rejection_reason ? `（${rv.rejection_reason}）` : ""}
-                    </div>
+        )}
+        {po && (
+          <>
+            <p>
+              {supplier(po.supplier_id)}　預計到貨 {po.expected_delivery_date}
+              　合計 {formatNtd(po.total_amount)}
+            </p>
+            {lines.map((x) => {
+              const left = x.ordered_qty - arrived(x.id);
+              return (
+                <div key={x.id}>
+                  <div className="rowline">
+                    <strong>{product(x.product_id)}</strong>
+                    <span>
+                      {formatNtd(x.unit_cost)} × {x.ordered_qty}
+                    </span>
+                    <span>
+                      已到 {arrived(x.id)}　未到 {left}
+                    </span>
+                    {left > 0 &&
+                      open(po.order_status) &&
+                      u.can("receive.create") && (
+                        <button
+                          className="ink"
+                          onClick={() => {
+                            receive(x.id);
+                            change(left);
+                            refuse(0);
+                          }}
+                        >
+                          登錄驗收
+                        </button>
+                      )}
                   </div>
-                  <StatusBadge status={rv.inspection_status} />
+                  {d.receiving_records
+                    .filter((y) => y.purchase_order_item_id === x.id)
+                    .map((y) => (
+                      <p className="sub my-2" key={y.id}>
+                        {y.received_at}　{y.batch_id}　合格 {y.accepted_qty}
+                        　拒收 {y.rejected_qty} {y.rejection_reason}
+                      </p>
+                    ))}
+                  {line === x.id && (
+                    <form
+                      onSubmit={(e) => {
+                        e.preventDefault();
+                        void send("purchase_receive", {
+                          ...Object.fromEntries(new FormData(e.currentTarget)),
+                          purchase_order_id: id,
+                          item_id: x.id,
+                          ordered_qty: qty,
+                          rejected_qty: reject,
+                          accepted_qty: qty - reject,
+                        });
+                      }}
+                    >
+                      <div className="fields">
+                        <label>
+                          到貨數
+                          <input
+                            type="number"
+                            min={1}
+                            max={left}
+                            required
+                            className="px-input"
+                            value={qty}
+                            onChange={(e) => change(+e.target.value)}
+                          />
+                        </label>
+                        <label>
+                          拒收數
+                          <input
+                            type="number"
+                            min={0}
+                            max={qty}
+                            required
+                            className="px-input"
+                            value={reject}
+                            onChange={(e) => refuse(+e.target.value)}
+                          />
+                        </label>
+                        <label>
+                          製造日期
+                          <input
+                            type="date"
+                            className="px-input"
+                            name="manufacture_date"
+                            required
+                            max={todayDate()}
+                          />
+                        </label>
+                        <label>
+                          商品批號
+                          <input
+                            name="batch_number"
+                            className="px-input"
+                            placeholder="留空自動編號"
+                            maxLength={40}
+                          />
+                        </label>
+                        <label>
+                          有效日期
+                          <input
+                            className="px-input"
+                            type="date"
+                            required
+                            min={todayDate()}
+                            name="expiry_date"
+                          />
+                        </label>
+                      </div>
+                      {!!reject && (
+                        <label>
+                          拒收原因
+                          <input
+                            className="px-input"
+                            name="rejection_reason"
+                            required
+                          />
+                        </label>
+                      )}
+                      <p className="sub mb-3">
+                        拒收品計入到貨量，不入庫。補送須另開採購單。
+                      </p>
+                      <button className="px-btn px-btn-navy" disabled={busy}>
+                        確認驗收 · 入庫 {qty - reject} 件
+                      </button>
+                    </form>
+                  )}
                 </div>
-              ))}
+              );
+            })}
+            <div className="tools mt-4">
+              {po.employee_id === u.emp ? (
+                <>
+                  {po.order_status === "DRAFT" &&
+                    u.can("procure.submit") &&
+                    buttons("send_purchase", "送出審核")}
+                  {["DRAFT", "SUBMITTED"].includes(po.order_status) &&
+                    u.can("procure.void") &&
+                    buttons("cancel_purchase", "作廢")}
+                </>
+              ) : (
+                po.order_status === "SUBMITTED" && (
+                  <>
+                    {u.can("procure.reject") &&
+                      buttons("reject_purchase", "駁回並取消")}
+                    {u.can("procure.approve") &&
+                      buttons("approve_purchase", "核准採購")}
+                  </>
+                )
+              )}
             </div>
-          </div>
-        </section>
-      </div>
-
-      {/* Confirm Submit PO */}
+          </>
+        )}
+      </dialog>
       <ConfirmDialog
-        open={confirmSubmitPoOpen}
-        title="確認送出採購申請單"
-        description="送出後將建立待核准採購單，需經主管核准後方可執行到貨驗收。"
-        details={[
-          { label: "門市", value: getStoreLabel(storeId) },
-          { label: "供應商", value: selectedSupplier?.name ?? supplierId },
-          { label: "商品", value: selectedProduct?.name ?? productId },
-          { label: "訂購數量", value: `${orderedQty} 件` },
-          { label: "預估採購總額", value: formatNtd(roundMoney(orderedQty * unitCost)) },
-        ]}
-        confirmLabel="確認送出"
+        open={!!confirm}
+        title={confirm?.label || ""}
+        description={"確認對 " + id + " 執行此操作？"}
         busy={busy}
-        onConfirm={() => void submitNewPo()}
-        onCancel={() => setConfirmSubmitPoOpen(false)}
+        onCancel={() => {
+          ask(null);
+          dlg.current?.showModal();
+        }}
+        onConfirm={() => void send(confirm.a, { id }).then(() => pick(""))}
       />
-
-      {/* Confirm Approve PO */}
-      <ConfirmDialog
-        open={Boolean(approvePoTarget)}
-        title="確認核准採購單"
-        description="核准後該採購單將開放門市人員進行到貨驗收與入庫作業。"
-        details={
-          approvePoTarget
-            ? [
-                { label: "採購單號", value: approvePoTarget.id },
-                { label: "門市", value: getStoreLabel(approvePoTarget.store_id) },
-                { label: "總金額", value: formatNtd(approvePoTarget.total_amount) },
-              ]
-            : undefined
-        }
-        confirmLabel="確認核准"
-        busy={busy}
-        onConfirm={() => void confirmApprovePo()}
-        onCancel={() => setApprovePoId(null)}
-      />
-
-      {/* Confirm Receive */}
-      <ConfirmDialog
-        open={confirmReceiveOpen && Boolean(activePo)}
-        title="確認提交採購到貨驗收"
-        description="驗收完成後將自動新增批號入庫至門市倉庫，並於財務管理建立對應之應付帳款。"
-        details={[
-          { label: "採購單號", value: activePo?.id ?? "—" },
-          { label: "收貨門市", value: getStoreLabel(storeId) },
-          { label: "商品", value: selectedProduct?.name ?? productId },
-          { label: "允收 / 退貨", value: `${acceptedQty} / ${rejectedQty}` },
-          { label: "應付金額", value: formatNtd(acceptedTotal) },
-        ]}
-        confirmLabel="確認驗收入庫"
-        busy={busy}
-        onConfirm={() => void submitProcurement()}
-        onCancel={() => setConfirmReceiveOpen(false)}
-      />
-    </div>
+    </>
   );
 }

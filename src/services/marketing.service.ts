@@ -212,6 +212,7 @@ export async function requestFefoReplenishment(input: {
 }
 
 export async function checkoutSalesOrder(input: {
+  employee_id: string;
   store_id: string;
   channel: SalesOrderChannel;
   member_id: string | null;
@@ -359,6 +360,7 @@ export async function checkoutSalesOrder(input: {
   // TODO [Cross-Module -> Finance]: 建立 sales_payments 與 SALES 傳票
   // TODO [Cross-Module -> HR]: 非同步推送門市時段單量 (store_id, created_at) 供 work_schedules 尖峰排班參考
   recordSalesPaymentInDb(db, {
+    created_by: input.employee_id,
     order_id: order.id,
     store_id: order.store_id,
     payment_method: input.payment_method,
@@ -371,6 +373,7 @@ export async function checkoutSalesOrder(input: {
 }
 
 export async function createScrapRecord(input: {
+  employee_id: string;
   store_id: string;
   inventory_id: string;
   scrap_qty: number;
@@ -415,7 +418,7 @@ export async function createScrapRecord(input: {
     source_type: "SCRAP",
     source_id: scrap.id,
     description: `商品報廢損失 (${scrap.reason})`,
-    created_by: "EMP-002",
+    created_by: input.employee_id,
     posting_status: "POSTED",
     lines: [
       {

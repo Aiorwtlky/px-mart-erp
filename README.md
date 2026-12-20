@@ -6,43 +6,19 @@
 
 ---
 
-## 一、快速啟動（給隊友：載下來 3 步驟就能跑）
+## 一、登入版快速啟動
 
-### 方式 A：免裝資料庫直接啟動（預設模式）
-專案已內建完整 29 表假資料（`db/seed.json`），載下來不需設定資料庫就能直接體驗全部四大模組：
+使用 Node.js 24，第一次在專案根目錄執行以下指令。
 
-```bash
-git clone <你的_REPO_URL>
-cd px-mart-erp
-npm install
-npm run dev
-```
-開啟 `http://localhost:3000` 即可使用（支援電腦與手機 RWD）。
-
----
-
-### 方式 B：連接 MySQL 資料庫並灌入假資料（含一鍵 Docker MySQL）
-
-本專案已完整附帶 **MySQL DDL (`db/schema.mysql.sql`)**、**MySQL 假資料 SQL (`db/seed.mysql.sql`)** 與 **`mysql2` 後端驅動**。
-
-#### 1. 如果你電腦有 Docker（最簡單一鍵啟動 MySQL + 自動建表灌假資料）：
-```bash
-docker compose up -d
-cp .env.example .env.local
-# 取消 .env.local 內 DB_DRIVER=mysql 與 MYSQL_* 的註解後：
-npm run dev
-```
-> `docker-compose.yml` 啟動時會自動載入 `db/schema.mysql.sql` 與 `db/seed.mysql.sql`，直接建好 29 張表與全聯假資料！
-
-#### 2. 如果你使用自己電腦的 MySQL / XAMPP / MAMP：
-```bash
-cp .env.example .env.local
-# 在 .env.local 設定你的 MYSQL_HOST / MYSQL_PORT / MYSQL_USER / MYSQL_PASSWORD / MYSQL_DATABASE
-npm run db:mysql:init   # 一鍵建 29 張表並灌入 db/seed.json 假資料
-npm run dev
+```sh
+npm ci
+node scripts/setup-auth.mjs --demo
+npm run dev -- --hostname 127.0.0.1 --port 3017
 ```
 
----
+請妥善保存一次性輸出的各角色密碼。已初始化的環境只需啟動開發伺服器。開啟 [登入頁](http://127.0.0.1:3017/login)。
+
+詳見[帳號、權限矩陣、展示順序、MySQL 獨立安裝與驗收限制](docs/ERP-登入與驗收.md)。原始 MySQL 種子中的付款條件與盤點原因和數字欄位不相容，請勿在團隊共用資料庫執行初始化指令。
 
 ## 二、如何上傳到 GitHub（給你自己）
 
@@ -77,6 +53,6 @@ git push -u origin main
 ```bash
 npm run schema:validate   # 檢查 seed.json / schema.sql / schema.mysql.sql / erp.ts 是否 100% 符合 29 表規範
 npm run db:seed:enrich    # 重新產生豐富版 29 表假資料 (db/seed.json, db/seed.sql, db/seed.mysql.sql)
-npm run db:mysql:init     # 將 29 表 DDL 與假資料灌入 MySQL
+# 舊版業務初始化不適用於登入升級，請參考上方獨立安裝文件
 npm run build             # 正式環境編譯檢查
 ```

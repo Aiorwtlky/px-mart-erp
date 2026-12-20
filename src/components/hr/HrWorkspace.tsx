@@ -1,7 +1,7 @@
-"use client";
+"use client";import {useUser} from "@/components/Session"
 
 import Link from "next/link";
-import { useState } from "react";
+import {useEffect, useState } from "react";
 import { useErpData } from "@/hooks/useErpData";
 import { formatNtd, getStoreLabel, labelZh, roundMoney, todayDate } from "@/lib/formatters";
 import { NoticeBanner } from "@/components/layout/NoticeBanner";
@@ -9,7 +9,7 @@ import { StatusBadge } from "@/components/ui/StatusBadge";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 
 export function HrWorkspace() {
-  const { snapshot, busy, notice, clearNotice, mutate } = useErpData();
+  const u=useUser();const { snapshot, busy, notice, clearNotice, mutate } = useErpData();
 
   const employees = snapshot?.tables.employees ?? [];
   const schedules = snapshot?.tables.work_schedules ?? [];
@@ -21,7 +21,7 @@ export function HrWorkspace() {
   const [shiftType, setShiftType] = useState<"MORNING" | "EVENING">("EVENING");
   const [schDate, setSchDate] = useState(todayDate());
 
-  const [supEmpId, setSupEmpId] = useState("EMP-002");
+  const [destination,chooseStore]=useState(u.stores.find(x=>x!==u.store&&x!=="STORE-HQ-000")||"");const [supEmpId, setSupEmpId] = useState("EMP-002");
   const [supHours, setSupHours] = useState(4);
 
   const [salEmpId, setSalEmpId] = useState("EMP-003");
@@ -39,7 +39,7 @@ export function HrWorkspace() {
   const [confirmSalaryOpen, setConfirmSalaryOpen] = useState(false);
   const [confirmSalaryRecordId, setConfirmSalaryRecordId] = useState<string | null>(null);
 
-  const selectedSalEmp = employees.find((e) => e.id === salEmpId);
+  const first=employees.find(e=>e.store_id===u.store)?.id;useEffect(()=>{if(first){setSchEmpId(first);setAttEmpId(first);setSalEmpId(first);setSupEmpId(first)}},[first]);const selectedSalEmp = employees.find((e) => e.id === salEmpId);
   const previewBase = selectedSalEmp?.employee_type === "FULL_TIME" ? 36000 : roundMoney(195 * salHours);
   const previewNet = roundMoney(previewBase + salOvertimePay + salBonus - salDeduction);
   const confirmTargetSalary = salaries.find((s) => s.id === confirmSalaryRecordId);
@@ -48,32 +48,11 @@ export function HrWorkspace() {
     <div className="space-y-6">
       <NoticeBanner notice={notice} onClose={clearNotice} />
 
-      {/* Summary KPIs */}
-      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        <div className="px-card p-5">
-          <div className="text-xs font-medium text-slate-500">在職員工數</div>
-          <div className="mt-1.5 text-2xl font-bold text-px-navy tabular-nums">
-            {snapshot?.kpis.active_employees_count ?? 0} 位
-          </div>
-        </div>
-        <div className="px-card p-5">
-          <div className="text-xs font-medium text-slate-500">已建立排班</div>
-          <div className="mt-1.5 text-2xl font-bold text-slate-900 tabular-nums">
-            {schedules.length} 筆
-          </div>
-        </div>
-        <div className="px-card p-5">
-          <div className="text-xs font-medium text-slate-500">跨店支援累計</div>
-          <div className="mt-1.5 text-2xl font-bold text-slate-900 tabular-nums">
-            {snapshot?.kpis.total_support_hours ?? 0} 小時
-          </div>
-        </div>
-        <div className="px-card p-5">
-          <div className="text-xs font-medium text-slate-500">本月薪資單數</div>
-          <div className="mt-1.5 text-2xl font-bold text-emerald-700 tabular-nums">
-            {salaries.length} 筆
-          </div>
-        </div>
+      <div className="flex flex-wrap gap-x-6 gap-y-1 text-sm text-neutral-600 tabular-nums" role="group" aria-label="人事摘要">
+        <span>在職 <strong className="text-px-ink">{snapshot?.kpis.active_employees_count ?? 0} 人</strong></span>
+        <span>排班 <strong className="text-px-ink">{schedules.length} 筆</strong></span>
+        <span>跨店支援累計 <strong className="text-px-ink">{snapshot?.kpis.total_support_hours ?? 0} 小時</strong></span>
+        <span>本月薪資單 <strong className="text-px-ink">{salaries.length} 筆</strong></span>
       </div>
 
       {/* Employees + Scheduling/Attendance/Support Forms */}
@@ -125,7 +104,7 @@ export function HrWorkspace() {
                 action: "create_schedule",
                 payload: {
                   employee_id: schEmpId,
-                  store_id: "STORE-TPE-001",
+                  store_id: u.store,
                   work_date: schDate,
                   shift_type: shiftType,
                   start_time: shiftType === "MORNING" ? "07:30:00" : "14:00:00",
@@ -134,7 +113,7 @@ export function HrWorkspace() {
                 },
               });
             }}
-            className="space-y-2.5 rounded-lg border border-slate-200 bg-slate-50/70 p-3.5"
+            className="space-y-2.5 border-t border-neutral-200 py-3"
           >
             <div className="text-xs font-bold text-slate-800">新增門市排班</div>
             <div className="grid gap-2 sm:grid-cols-3">
@@ -168,20 +147,20 @@ export function HrWorkspace() {
                 action: "create_support",
                 payload: {
                   employee_id: supEmpId,
-                  original_store_id: "STORE-TPE-001",
-                  support_store_id: "STORE-TPE-002",
+                  original_store_id: u.store,
+                  support_store_id:destination,
                   original_department: "生鮮部",
                   support_department: "生鮮部",
                   support_date: todayDate(),
                   start_time: "13:00:00",
-                  end_time: "17:00:00",
+                  end_time: String(13+Number(supHours))+":00:00",
                   support_hours: Number(supHours),
                 },
               });
             }}
-            className="space-y-2.5 rounded-lg border border-slate-200 bg-slate-50/70 p-3.5"
+            className="space-y-2.5 border-t border-neutral-200 py-3"
           >
-            <div className="text-xs font-bold text-slate-800">跨店支援調度（大安店支援信義店）</div>
+            <div className="text-xs font-bold text-slate-800">跨店支援調度</div><select aria-label="支援門市" className="px-input" required value={destination} onChange={e=>chooseStore(e.target.value)}><option value="">選擇支援門市</option>{u.stores.filter(x=>x!==u.store).map(x=><option key={x} value={x}>{getStoreLabel(x)}</option>)}</select>
             <div className="grid gap-2 sm:grid-cols-2">
               <select value={supEmpId} onChange={(e) => setSupEmpId(e.target.value)} className="px-input">
                 {employees.map((e) => (
@@ -209,7 +188,7 @@ export function HrWorkspace() {
           <form
             onSubmit={(e) => {
               e.preventDefault();
-              const targetSch = schedules.find((s) => s.employee_id === attEmpId) ?? schedules[0];
+              const targetSch = schedules.find((s) => s.employee_id === attEmpId);
               if (!targetSch) return;
               void mutate("/api/hr", {
                 action: "record_attendance",
@@ -223,7 +202,7 @@ export function HrWorkspace() {
                 },
               });
             }}
-            className="grid gap-2 rounded-lg border border-slate-200 bg-white p-3 sm:grid-cols-3"
+            className="grid gap-2 border-t border-neutral-200 py-3 sm:grid-cols-3"
           >
             <select value={attEmpId} onChange={(e) => setAttEmpId(e.target.value)} className="px-input">
               {employees.map((e) => (
@@ -253,7 +232,7 @@ export function HrWorkspace() {
               void mutate("/api/hr", {
                 action: "create_employee",
                 payload: {
-                  store_id: "STORE-TPE-001",
+                  store_id: u.store,
                   name: newEmpName,
                   employee_type: newEmpType,
                   department: "收銀課",
@@ -262,7 +241,7 @@ export function HrWorkspace() {
                 },
               });
             }}
-            className="grid gap-2 rounded-lg border border-slate-200 bg-white p-3 sm:grid-cols-3"
+            className="grid gap-2 border-t border-neutral-200 py-3 sm:grid-cols-3"
           >
             <input
               type="text"
@@ -406,13 +385,11 @@ export function HrWorkspace() {
         </div>
       </section>
 
-      {/* Salary Calculation & Handoff to Finance */}
+      {u.can("salary.read")&&
       <div className="grid gap-6 xl:grid-cols-[0.85fr_1.15fr]">
         <section className="px-card p-6">
           <h2 className="text-base font-bold text-slate-900">月結薪資試算與核發</h2>
-          <p className="mt-0.5 text-xs text-slate-500">
-            依正職月薪制或計時時薪制計算實發金額，確認核發後即拋轉財務中心執行撥款。
-          </p>
+          <p className="mt-0.5 text-xs text-slate-500">確認核發後，薪資單會送交財務撥款。</p>
           <form
             onSubmit={(e) => {
               e.preventDefault();
@@ -477,7 +454,7 @@ export function HrWorkspace() {
               <span className="text-base font-bold tabular-nums text-px-navy">{formatNtd(previewNet)}</span>
             </div>
             <button type="submit" disabled={busy} className="px-btn px-btn-navy w-full">
-              產生薪資單並確認核發
+              {u.can("salary.approve") ? "產生薪資單並確認核發" : "建立薪資草稿"}
             </button>
           </form>
         </section>
@@ -485,9 +462,7 @@ export function HrWorkspace() {
         <section className="px-card overflow-hidden">
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 bg-slate-50 px-5 py-3.5">
             <h2 className="text-base font-bold text-slate-900">薪資核算清冊</h2>
-            <Link href="/finance/payroll" className="text-xs font-semibold text-px-navy hover:underline">
-              前往財務薪資撥款 →
-            </Link>
+
           </div>
           <div className="px-table-wrap">
             <table className="w-full min-w-[520px] text-left text-sm">
@@ -538,19 +513,17 @@ export function HrWorkspace() {
             </table>
           </div>
         </section>
-      </div>
-
-      {/* Confirm Create Salary */}
+      </div>}
       <ConfirmDialog
         open={confirmSalaryOpen}
-        title="確認產生並核發薪資單"
-        description="薪資單確認後將列為待撥款狀態，供財務中心執行轉帳或現金發放。"
+        title={u.can("salary.approve") ? "確認產生並核發薪資單" : "確認建立薪資草稿"}
+        description={u.can("salary.approve") ? "薪資單確認後將列為待撥款狀態。" : "儲存後請於薪資清冊確認核發。"}
         details={[
           { label: "員工姓名", value: selectedSalEmp?.name ?? salEmpId },
           { label: "計薪工時", value: `${salHours} 小時` },
           { label: "實發薪資", value: formatNtd(previewNet) },
         ]}
-        confirmLabel="確認核發"
+        confirmLabel={u.can("salary.approve") ? "確認核發" : "建立草稿"}
         busy={busy}
         onCancel={() => setConfirmSalaryOpen(false)}
         onConfirm={() => {
@@ -569,7 +542,7 @@ export function HrWorkspace() {
               attendance_bonus: Number(salBonus),
               other_allowance: 0,
               total_deduction: Number(salDeduction),
-              confirm_immediately: true,
+              confirm_immediately: u.can("salary.approve"),
             },
           });
         }}

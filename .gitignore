@@ -5,3 +5,7 @@ out/
 db/runtime-db.json
 *.log
 .DS_Store
+
+db/auth*.json*
+*.tsbuildinfo
+.erp-test/

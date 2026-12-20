@@ -1,0 +1,115 @@
+.shelf {
+  --ink: #1e1e1e;
+  --paper: #f0f0f0;
+  --px-navy: #142280;
+}
+.shelf .px-card {
+  background: #ffffff;
+  border: 1.5px solid var(--ink);
+  border-radius: 14px;
+  box-shadow: 3px 4px 0 var(--ink);
+}
+
+.shelf .px-card-flat {
+  background: #ffffff;
+  border: 1.5px solid var(--ink);
+  border-radius: 14px;
+}
+
+.shelf .px-section-label {
+  font-family: "Courier New", ui-monospace, monospace;
+  font-size: 11px;
+  letter-spacing: 1px;
+  text-transform: uppercase;
+}
+
+.shelf .px-input {
+  width: 100%;
+  border: 1.5px solid var(--ink);
+  border-radius: 8px;
+  background: #ffffff;
+  padding: 9px 12px;
+  font-size: 14px;
+  color: var(--ink);
+}
+
+.shelf .batchRow[aria-pressed="true"] {
+  background: #f1f4ff;
+  box-shadow: inset 3px 0 #142280;
+}
+.shelf .slip {
+  position: relative;
+  scroll-margin-top: 90px;
+  font-size: 14px;
+}
+.shelf .photo {
+  height: 220px;
+  width: 100%;
+  object-fit: contain;
+  margin: 12px auto;
+}
+.shelf .photoLink span {
+  position: absolute;
+  right: 24px;
+  top: 28px;
+  color: #142280;
+  font-size: 12px;
+}
+.shelf .ticket,
+.shelf .transfer {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.shelf .ticket div {
+  margin-right: auto;
+}
+.shelf .ticket strong {
+  margin-right: 8px;
+}
+.shelf .ticket b {
+  font-size: 22px;
+  color: #142280;
+}
+.shelf .tear {
+  margin-top: 12px;
+  border-top: 1px solid #ddd;
+  padding-top: 16px;
+}
+.shelf .tear h3 {
+  margin: 0;
+}
+.shelf .tear p {
+  font-size: 12px;
+  color: #555;
+  margin-top: 6px;
+}
+.shelf .transfer {
+  margin: 16px 0;
+  justify-content: space-between;
+}
+.shelf .step {
+  display: grid;
+  grid-template-columns: 44px 1fr 44px;
+  gap: 8px;
+}
+.shelf .step > * {
+  background: white;
+  border: 1.5px solid #1e1e1e;
+  border-radius: 8px;
+  height: 40px;
+  text-align: center;
+  min-width: 0;
+}
+.shelf .step button:last-child {
+  grid-column: 1/-1;
+  background: #1e1e1e;
+  color: white;
+  border-radius: 6px;
+}
+.shelf .expiry {
+  color: #b00 !important;
+}
+.shelf .px-input {
+  min-width: 0;
+}

@@ -9,15 +9,15 @@ import { NoticeBanner } from "@/components/layout/NoticeBanner";
 export function ProductionWorkspace() {
   const { snapshot, busy, notice, clearNotice, mutate } = useErpData();
 
-  const products = snapshot?.tables.products ?? [];
-  const suppliers = snapshot?.tables.suppliers ?? [];
-  const batches = snapshot?.tables.product_batches ?? [];
-  const inventory = snapshot?.tables.inventory ?? [];
-  const purchaseOrders = snapshot?.tables.purchase_orders ?? [];
-  const receivingRecords = snapshot?.tables.receiving_records ?? [];
-  const replenishments = snapshot?.tables.replenishment_records ?? [];
-  const stockCounts = snapshot?.tables.stock_counts ?? [];
-  const stockCountItems = snapshot?.tables.stock_count_items ?? [];
+  const products = useMemo(()=>snapshot?.tables.products??[],[snapshot]);
+  const suppliers = useMemo(()=>snapshot?.tables.suppliers??[],[snapshot]);
+  const batches = useMemo(()=>snapshot?.tables.product_batches??[],[snapshot]);
+  const inventory = useMemo(()=>snapshot?.tables.inventory??[],[snapshot]);
+  const purchaseOrders = useMemo(()=>snapshot?.tables.purchase_orders??[],[snapshot]);
+  const receivingRecords = useMemo(()=>snapshot?.tables.receiving_records??[],[snapshot]);
+  const replenishments = useMemo(()=>snapshot?.tables.replenishment_records??[],[snapshot]);
+  const stockCounts = useMemo(()=>snapshot?.tables.stock_counts??[],[snapshot]);
+  const stockCountItems = useMemo(()=>snapshot?.tables.stock_count_items??[],[snapshot]);
 
   const [purchaseId, setPurchaseId] = useState("");
   const receivingOrders = purchaseOrders.filter(o => o.store_id === "STORE-TPE-001" && ["APPROVED", "PARTIALLY_RECEIVED"].includes(o.order_status) && snapshot?.tables.purchase_order_items.filter(i => i.purchase_order_id === o.id).length === 1);
@@ -171,11 +171,11 @@ export function ProductionWorkspace() {
                       <div className="flex items-center gap-2.5">
                         {prod && (
                           <Image
-                            src={getProductImage(prod.id)}
+                            src={getProductImage(prod.id,prod.name)}
                             alt={prod.name}
                             width={34}
                             height={34}
-                            className="h-8 w-8 rounded border border-px-ink object-cover"
+                            className="h-8 w-8 rounded border border-px-ink object-contain"
                           />
                         )}
                         <div>

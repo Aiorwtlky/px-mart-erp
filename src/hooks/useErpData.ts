@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import { pxCatalog } from "@/lib/pxCatalog";
 import type { ErpSnapshot } from "@/services/erp.service";
 
 export interface ToastNotice {
@@ -17,8 +18,12 @@ export function useErpData() {
   const refresh = useCallback(async () => {
     try {
       const res = await fetch("/api/erp", { cache: "no-store" });
-      if (!res.ok) throw new Error("無法載入 ERP 資料");
+      if(res.status===401)location.replace("/login");if (!res.ok) throw new Error("無法載入 ERP 資料");
       const data = (await res.json()) as ErpSnapshot;
+      for (const product of data.tables.products) {
+        const item = pxCatalog.find(x => x.id === product.id && x.original === product.name && x.barcode === product.barcode);
+        if (item) product.name = item.name;
+      }
       setSnapshot(data);
     } catch (err) {
       setNotice({
@@ -49,7 +54,7 @@ export function useErpData() {
           error?: string;
           snapshot?: ErpSnapshot;
         };
-        if (!res.ok) {
+        if(res.status===401)location.replace("/login");if (!res.ok) {
           throw new Error(json.error ?? "操作失敗");
         }
         if (json.snapshot) {

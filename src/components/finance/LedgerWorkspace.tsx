@@ -1,4 +1,4 @@
-"use client";
+"use client";import {useUser} from "@/components/Session"
 
 import { useMemo, useState } from "react";
 import { useErpData } from "@/hooks/useErpData";
@@ -10,12 +10,12 @@ import { StatusBadge } from "@/components/ui/StatusBadge";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 
 export function LedgerWorkspace() {
-  const { snapshot, busy, notice, clearNotice, mutate } = useErpData();
+  const u=useUser();const { snapshot, busy, notice, clearNotice, mutate } = useErpData();
 
-  const accounts = snapshot?.tables.chart_of_accounts ?? [];
-  const periods = snapshot?.tables.accounting_periods ?? [];
-  const entries = snapshot?.tables.journal_entries ?? [];
-  const lines = snapshot?.tables.journal_entry_lines ?? [];
+  const accounts = useMemo(()=>snapshot?.tables.chart_of_accounts??[],[snapshot]);
+  const periods = useMemo(()=>snapshot?.tables.accounting_periods??[],[snapshot]);
+  const entries = useMemo(()=>snapshot?.tables.journal_entries??[],[snapshot]);
+  const lines = useMemo(()=>snapshot?.tables.journal_entry_lines??[],[snapshot]);
 
   const [voucherDate, setVoucherDate] = useState(todayDate());
   const [periodId, setPeriodId] = useState("AP-2026-12");
@@ -77,9 +77,7 @@ export function LedgerWorkspace() {
         {/* Double-entry Voucher Builder */}
         <section className="px-card p-6">
           <h2 className="text-base font-bold text-slate-900">開立會計傳票</h2>
-          <p className="mt-0.5 text-xs text-slate-500">
-            傳票借貸金額須完全平衡，且所屬會計期間須為「開放中」始可過帳。
-          </p>
+          <p className="mt-0.5 text-xs text-slate-500">借貸平衡且會計期間開放時才能過帳。</p>
 
           <form
             onSubmit={(e) => {
@@ -127,7 +125,7 @@ export function LedgerWorkspace() {
               />
             </div>
 
-            <div className="grid gap-3 rounded-lg border border-slate-200 bg-slate-50/70 p-4 sm:grid-cols-2">
+            <div className="grid gap-3 border-t border-neutral-200 py-3 sm:grid-cols-2">
               <div className="space-y-2">
                 <div className="text-xs font-semibold text-px-navy">借方科目與金額</div>
                 <select value={debitAcc} onChange={(e) => setDebitAcc(e.target.value)} className="px-input">
@@ -197,7 +195,7 @@ export function LedgerWorkspace() {
               disabled={busy || !isBalanced || isPeriodClosed}
               className="px-btn px-btn-navy w-full"
             >
-              開立並過帳傳票
+              {u.can("finance.approve") ? "開立並過帳傳票" : "建立草稿傳票"}
             </button>
           </form>
         </section>
@@ -205,15 +203,13 @@ export function LedgerWorkspace() {
         {/* Accounting Periods & Chart of Accounts */}
         <section className="px-card p-6">
           <h2 className="text-base font-bold text-slate-900">會計期間鎖帳控管</h2>
-          <p className="mt-0.5 text-xs text-slate-500">
-            月結關帳後將鎖定該期間所有傳票過帳作業，避免歷史帳務異動。
-          </p>
+          <p className="mt-0.5 text-xs text-slate-500">關帳後，該期間不可再過帳。</p>
 
           <div className="mt-4 space-y-2.5">
             {periods.map((p) => (
               <div
                 key={p.id}
-                className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-slate-200 bg-slate-50/70 px-4 py-3"
+                className="flex flex-wrap items-center justify-between gap-3 border-t border-neutral-200 py-3"
               >
                 <div>
                   <div className="text-sm font-bold text-slate-900">
@@ -259,7 +255,7 @@ export function LedgerWorkspace() {
               </select>
             </div>
 
-            <div className="mt-3 max-h-60 overflow-y-auto rounded-lg border border-slate-200">
+            <div className="mt-3 max-h-60 overflow-y-auto border-y border-neutral-200">
               <table className="w-full text-left text-xs">
                 <thead className="sticky top-0 border-b border-slate-200 bg-slate-50 text-slate-600">
                   <tr>
@@ -283,7 +279,7 @@ export function LedgerWorkspace() {
                           type="button"
                           disabled={busy}
                           onClick={() => setAccountToggleId(a.id)}
-                          className={`whitespace-nowrap rounded-full border px-2.5 py-0.5 text-[11px] font-semibold ${
+                          className={`whitespace-nowrap rounded-md border px-2.5 py-0.5 text-[11px] font-semibold ${
                             a.is_active
                               ? "border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100"
                               : "border-slate-200 bg-slate-100 text-slate-500 hover:bg-slate-200"
@@ -396,7 +392,7 @@ export function LedgerWorkspace() {
                   <div className="flex flex-wrap items-center gap-2">
                     <span className="font-mono text-sm font-bold text-px-navy">{je.voucher_no}</span>
                     <StatusBadge status={je.source_type} />
-                    <StatusBadge status={je.posting_status} />
+                    <StatusBadge status={je.posting_status} />{u.can("finance.approve")&&je.created_by!==u.emp&&["DRAFT","APPROVED"].includes(je.posting_status)&&<button disabled={busy} className="px-btn" onClick={()=>mutate("/api/finance",{action:"transition_journal",payload:{id:je.id,next_status:je.posting_status==="DRAFT"?"APPROVED":"POSTED"}})}>{je.posting_status==="DRAFT"?"核准":"過帳"}</button>}
                     <span className="text-sm font-semibold text-slate-900">{je.description}</span>
                   </div>
                   <div className="font-mono text-xs text-slate-500 tabular-nums">
@@ -404,7 +400,7 @@ export function LedgerWorkspace() {
                   </div>
                 </div>
 
-                <div className="mt-3 overflow-x-auto rounded-lg border border-slate-200 bg-slate-50/70">
+                <div className="mt-3 overflow-x-auto border-y border-neutral-200 bg-slate-50/70">
                   <table className="w-full min-w-[480px] text-left text-xs">
                     <tbody className="divide-y divide-slate-200/70">
                       {jeLines.map((line) => {
@@ -446,8 +442,8 @@ export function LedgerWorkspace() {
       {/* Confirm Post Voucher */}
       <ConfirmDialog
         open={confirmVoucherOpen}
-        title="確認開立並過帳會計傳票"
-        description="過帳後分錄將正式寫入總帳，請確認借貸科目與金額正確無誤。"
+        title={u.can("finance.approve") ? "確認開立並過帳會計傳票" : "確認建立草稿會計傳票"}
+        description={u.can("finance.approve") ? "過帳後分錄將正式寫入總帳，請確認借貸科目與金額正確無誤。" : "儲存後交由其他財務人員核准。"}
         details={[
           { label: "傳票日期", value: voucherDate },
           { label: "摘要", value: description },
@@ -460,7 +456,7 @@ export function LedgerWorkspace() {
             value: `${creditAccObj?.account_code ?? ""} ${creditAccObj?.account_name ?? creditAcc} (${formatNtd(creditAmt)})`,
           },
         ]}
-        confirmLabel="確認過帳"
+        confirmLabel={u.can("finance.approve") ? "確認過帳" : "儲存草稿"}
         busy={busy}
         onCancel={() => setConfirmVoucherOpen(false)}
         onConfirm={() => {
@@ -470,12 +466,12 @@ export function LedgerWorkspace() {
             payload: {
               voucher_date: voucherDate,
               accounting_period_id: selectedPeriod?.id ?? periodId,
-              store_id: "STORE-TPE-001",
+              store_id:u.store,
               source_type: "MANUAL",
               source_id: null,
               description,
-              created_by: "EMP-004",
-              post_immediately: true,
+              created_by: u.emp,
+              post_immediately: u.can("finance.approve"),
               lines: [
                 {
                   account_id: debitAcc,
@@ -526,7 +522,7 @@ export function LedgerWorkspace() {
           if (!periodToggleTarget) return;
           const id = periodToggleTarget.id;
           setPeriodToggleId(null);
-          void mutate("/api/finance", { action: "toggle_period", id, actor_id: "EMP-004" });
+          void mutate("/api/finance", { action: "toggle_period", id, actor_id: u.emp });
         }}
       />
 
