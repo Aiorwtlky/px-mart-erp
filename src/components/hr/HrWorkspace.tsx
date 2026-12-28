@@ -8,7 +8,7 @@ import { NoticeBanner } from "@/components/layout/NoticeBanner";
 import { StatusBadge } from "@/components/ui/StatusBadge";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 
-export function HrWorkspace() {
+export function HrWorkspace({onEnroll}:{onEnroll?:()=>void}={}) {
   const u=useUser();const { snapshot, busy, notice, clearNotice, mutate } = useErpData();
 
   const employees = snapshot?.tables.employees ?? [];
@@ -225,44 +225,7 @@ export function HrWorkspace() {
             </button>
           </form>
 
-          {/* New employee form */}
-          <form
-            onSubmit={(e) => {
-              e.preventDefault();
-              void mutate("/api/hr", {
-                action: "create_employee",
-                payload: {
-                  store_id: u.store,
-                  name: newEmpName,
-                  employee_type: newEmpType,
-                  department: "收銀課",
-                  phone: "0988-123-456",
-                  skills: "POS收銀,賣場補貨",
-                },
-              });
-            }}
-            className="grid gap-2 border-t border-neutral-200 py-3 sm:grid-cols-3"
-          >
-            <input
-              type="text"
-              value={newEmpName}
-              onChange={(e) => setNewEmpName(e.target.value)}
-              placeholder="新員工姓名"
-              className="px-input"
-              required
-            />
-            <select
-              value={newEmpType}
-              onChange={(e) => setNewEmpType(e.target.value as "FULL_TIME" | "PART_TIME")}
-              className="px-input"
-            >
-              <option value="PART_TIME">計時人員</option>
-              <option value="FULL_TIME">正職人員</option>
-            </select>
-            <button type="submit" disabled={busy} className="px-btn px-btn-navy w-full">
-              新增員工
-            </button>
-          </form>
+          {u.can("hr.create")&&<button className="px-btn px-btn-navy my-3" onClick={onEnroll}>新增員工與帳號</button>}
         </section>
       </div>
 

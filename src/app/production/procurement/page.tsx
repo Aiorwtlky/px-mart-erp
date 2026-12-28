@@ -36,6 +36,13 @@ export default function Orders() {
     if (id) dlg.current?.showModal();
     else dlg.current?.close();
   }, [id]);
+  useEffect(()=>{
+    const product=new URLSearchParams(location.search).get("product");
+    if(product&&snapshot&&u.can("procure.create")&&snapshot.tables.products.some(p=>p.id===product&&p.is_active)){
+      history.replaceState(null,"",location.pathname);
+      set([{...empty,product_id:product}]);pick("new");
+    }
+  },[snapshot,u]);
   if (!snapshot) return <p>{notice?.text || "載入中…"}</p>;
   const d = snapshot.tables,
     open = (s: string) => ["APPROVED", "PARTIALLY_RECEIVED"].includes(s),
@@ -447,7 +454,8 @@ export default function Orders() {
                           />
                         </label>
                         <label>
-                          有效日期
+                          有效日期（依包裝）
+                          <small className="block">當日到期的冷藏或短效商品，補貨上架後會列入惜食光。</small>
                           <input
                             className="px-input"
                             type="date"
@@ -455,6 +463,13 @@ export default function Orders() {
                             min={todayDate()}
                             name="expiry_date"
                           />
+                            <button type="button" className="text-sm underline text-blue-800" onClick={e=>{
+                              const form=e.currentTarget.form!;
+                              const made=form.elements.namedItem("manufacture_date") as HTMLInputElement;
+                              if(!made.value||!made.reportValidity()){made.focus();return}
+                              const life=d.products.find(y=>y.id===x.product_id)?.shelf_life_days;
+                              if(life)(form.elements.namedItem("expiry_date") as HTMLInputElement).value=new Date(Date.parse(made.value)+(life-1)*86400000).toISOString().slice(0,10);
+                            }}>依保存天數試算（含製造日）</button>
                         </label>
                       </div>
                       {!!reject && (
@@ -479,6 +494,9 @@ export default function Orders() {
               );
             })}
             <div className="tools mt-4">
+              {po.employee_id === u.emp && po.order_status === "SUBMITTED" && (
+                <span className="sub">已送審，請由同門市的其他人員覆核。</span>
+              )}
               {po.employee_id === u.emp ? (
                 <>
                   {po.order_status === "DRAFT" &&

@@ -341,7 +341,7 @@ export default function Inventory() {
                   height={480}
                   priority
                 />
-                <span>全聯商品頁 ↗</span>
+                <span>商品來源 ↗</span>
               </a>
             ) : (
               x.image && (
@@ -382,6 +382,14 @@ export default function Inventory() {
                   賣場 <b>{x.f}</b> {x.p.unit}
                 </span>
               </div>
+              {!preview && user.can("master.edit") && <details key={x.b.id+String(x.b.expiry_date)} className="my-3">
+                <summary className="cursor-pointer font-bold text-blue-900">更正批號效期</summary>
+                <form className="grid gap-2 py-2" onSubmit={async e=>{e.preventDefault();const form=e.currentTarget;
+                  if(await mutate("/api/production",{action:"correct_expiry",payload:{id:x.b.id,previous:x.b.expiry_date,...Object.fromEntries(new FormData(form))}}))form.closest("details")?.removeAttribute("open")}}>
+                  <label>包裝有效日期<input className="px-input" required type="date" name="expiry_date" defaultValue={x.b.expiry_date??""} min={"manufacture_date" in x.b?x.b.manufacture_date??undefined:undefined}/></label>
+                  <label>更正原因<input className="px-input" required maxLength={60} name="reason"/></label>
+                  <button className="px-btn px-btn-navy" disabled={busy}>儲存更正</button>
+                </form></details>}
               {x.days < 0 ? (
                 <p className="expiry">已過期，禁止補貨</p>
               ) : !x.w ? (

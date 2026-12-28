@@ -51,6 +51,7 @@ export default function ProductionMasterPage() {
   const [newProdStorage, setNewProdStorage] = useState<
     "AMBIENT" | "CHILLED" | "FROZEN"
   >("CHILLED");
+  const [life,setLife]=useState(7),[unit,setUnit]=useState("件");
   const [newProdPrice, setNewProdPrice] = useState(45);
 
   const [newSupName, setNewSupName] = useState("");
@@ -176,6 +177,7 @@ export default function ProductionMasterPage() {
                           className="h-8 w-8 shrink-0 rounded-lg border border-slate-200 bg-white object-contain"
                         />
                         <button onClick={() => view(p)}>{p.name}</button>
+                        {p.is_active&&u.can("procure.create")&&<a className="text-sm text-blue-800 underline" href={"/production/procurement?product="+encodeURIComponent(p.id)}>開採購單</a>}
                       </div>
                     </td>
                     <td className="whitespace-nowrap px-4 py-3 font-mono text-slate-600">
@@ -222,9 +224,9 @@ export default function ProductionMasterPage() {
                     barcode: newProdBarcode.trim(),
                     name: newProdName.trim(),
                     category: newProdCategory,
-                    unit: "件",
+                    unit:unit.trim(),
                     storage_type: newProdStorage,
-                    shelf_life_days: 7,
+                    shelf_life_days:life,
                     selling_price: Number(newProdPrice),
                   },
                 });
@@ -284,11 +286,10 @@ export default function ProductionMasterPage() {
                   placeholder="售價"
                   className="px-input tabular-nums"
                 />
-                <button
-                  type="submit"
-                  disabled={busy}
-                  className="px-btn px-btn-navy w-full"
-                >
+                <label>計量單位<input className="px-input" required maxLength={8} value={unit} onChange={e=>setUnit(e.target.value)}/></label>
+                <label>保存天數<input className="px-input" type="number" required min={1} max={3650} value={life||""} onChange={e=>setLife(+e.target.value)}/></label>
+                <div className="lg:col-span-3 self-center">每批商品的有效日期於<a className="underline" href="/production/procurement">到貨驗收</a>時依包裝登錄。</div>
+                <button type="submit" disabled={busy} className="px-btn px-btn-navy w-full">
                   新增商品
                 </button>
               </div>

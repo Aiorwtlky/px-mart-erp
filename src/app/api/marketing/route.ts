@@ -1,3 +1,4 @@
+import { correctExpiry } from "@/services/production.service";
 import { NextResponse } from "next/server";
 import { operation } from "@/lib/guard";
 import {
@@ -13,6 +14,10 @@ export async function POST(req: Request) {
   return operation(req, "marketing", async (body) => {
     try {
       switch (body.action) {
+        case "record_expiry": {
+          const batch = await correctExpiry(body.payload, true);
+          return NextResponse.json({data:batch, message:"有效日期已儲存，惜食光清單已更新。"});
+        }
         case "fefo_replenish": {
           const records = await requestFefoReplenishment(body.payload);
           return NextResponse.json({
@@ -44,7 +49,7 @@ export async function POST(req: Request) {
         case "create_promo": {
           const promo = await createPromotion(body.payload);
           return NextResponse.json({
-            message: `促銷活動「${promo.name}」已建立並立即啟用。`,
+            message: `促銷活動「${promo.name}」已建立，依設定日期生效。`,
             data: promo,
           });
         }

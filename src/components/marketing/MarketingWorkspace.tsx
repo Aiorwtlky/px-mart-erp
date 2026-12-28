@@ -30,106 +30,17 @@ interface CartLine {
   quantity: number;
 }
 
-const CLOCK_PRESETS = [
-  {
-    label: "12/13 10:00 早班",
-    sublabel: "當日品剩 13h（8 折區間）",
-    iso: "2026-12-13T10:00:00",
-  },
-  {
-    label: "12/13 16:30 惜食光尖峰",
-    sublabel: "當日品 ≤ 8h（6 折）/ 次日品 8~24h（8 折）",
-    iso: "2026-12-13T16:30:00",
-  },
-  {
-    label: "12/15 16:30 次批檢核",
-    sublabel: "模擬 12/15 麵包 ≤ 8h（6 折）與前批過期",
-    iso: "2026-12-15T16:30:00",
-  },
-];
-
-function computeRemainingHours(
-  expiryDate: string | null,
-  referenceIso: string
-): number {
-  if (!expiryDate) return 9999;
-  const refDate = new Date(referenceIso);
-  const refDay = referenceIso.slice(0, 10);
-  const [y, m, d] = expiryDate.split("-").map(Number);
-  const [ry, rm, rd] = refDay.split("-").map(Number);
-  const dayDiff = Math.round(
-    (Date.UTC(y, m - 1, d) - Date.UTC(ry, rm - 1, rd)) / 86400000
-  );
-  const cutoff = new Date(
-    dayDiff === 1 ? `${expiryDate}T12:00:00` : `${expiryDate}T23:00:00`
-  );
-  return Math.round(((cutoff.getTime() - refDate.getTime()) / 3600000) * 10) / 10;
-}
-
-function classifyNearExpiry(
-  hours: number,
-  product: Product
-): NearExpiryTier {
-  if (hours <= 0) return "EXPIRED";
-  const isFresh =
-    product.storage_type === "CHILLED" || product.shelf_life_days <= 7;
-  if (!isFresh) return "NORMAL";
-  if (hours <= 8) return "XSG_60";
-  if (hours <= 24) return "XSG_80";
-  return "NORMAL";
-}
-
-function parseTaggedBatches(cond: string | null): string[] {
-  if (!cond) return [];
-  const m = cond.match(/BATCHES:([^;]+)/);
-  return m && m[1]
-    ? m[1]
-        .split(",")
-        .map((s) => s.trim())
-        .filter(Boolean)
-    : [];
-}
-
-function findXsgPromoForBatch(
-  batchId: string,
-  tier: NearExpiryTier,
-  promotions: Promotion[]
-): Promotion | null {
-  if (tier === "EXPIRED") return null;
-  const activeXsg = promotions.filter(
-    (p) =>
-      p.is_active &&
-      p.promo_type === "DISCOUNT_RATE" &&
-      (p.id === "PROMO-XSG-60" || p.id === "PROMO-XSG-80")
-  );
-  // 1. Explicit batch tag via one-click tagging
-  const explicitlyTagged = activeXsg
-    .filter((p) => parseTaggedBatches(p.target_condition).includes(batchId))
-    .sort((a, b) => a.discount_value - b.discount_value);
-  if (explicitlyTagged[0]) return explicitlyTagged[0];
-
-  // 2. Auto-match default seed rule if no BATCHES: filter set yet
-  if (tier === "XSG_60") {
-    const p60 = activeXsg.find(
-      (p) => p.id === "PROMO-XSG-60" && !(p.target_condition ?? "").includes("BATCHES:")
-    );
-    if (p60) return p60;
-  }
-  if (tier === "XSG_80") {
-    const p80 = activeXsg.find(
-      (p) => p.id === "PROMO-XSG-80" && !(p.target_condition ?? "").includes("BATCHES:")
-    );
-    if (p80) return p80;
-  }
-  return null;
-}
-
+import {useEffect} from "react";
+import {todayDate,nowTimestamp} from "@/lib/formatters";
+import {activeAt,bestPrice,hoursLeft,tierFor,xsgFor} from "@/lib/pricing";
 export function MarketingWorkspace() {
   const { snapshot, loading, busy, notice, clearNotice, mutate } = useErpData();
 
   const u=useUser();const [activeTab, setActiveTab] = useState<MarketingTab>(u.can("promo.read")?"promotions":"pos");
-  const [storeId, setStoreId] = useState(u.store);
-  const [clockIso, setClockIso] = useState(CLOCK_PRESETS[1].iso);
+  const storeId = u.store;
+  const [clockIso, setClockIso] = useState(nowTimestamp);
+  useEffect(()=>{const timer=setInterval(()=>setClockIso(nowTimestamp()),15000);return ()=>clearInterval(timer)},[]);
+  const [start,setStart]=useState(todayDate),[end,setEnd]=useState(todayDate),[rate,setRate]=useState("8");
 
   // Tab 01: FEFO Replenishment
   const [repProductId, setRepProductId] = useState("PROD-MK-002");
@@ -138,14 +49,13 @@ export function MarketingWorkspace() {
 
   // Tab 02: Member Promotions Creator
   const [promoTemplate, setPromoTemplate] = useState<
-    "POINTS" | "BOGO" | "SECOND_50"
+    "POINTS" | "BOGO" | "SECOND_RATE" | "RATE"
   >("POINTS");
-  const [promoName, setPromoName] = useState(
-    "會員滿額贈點：單筆滿 NT$200 福利點數 3 倍送"
-  );
-  const [promoMinSpend, setPromoMinSpend] = useState(200);
-  const [promoMultiplier, setPromoMultiplier] = useState(3);
-  const [promoProductId, setPromoProductId] = useState("PROD-FZ-005");
+  const [promoName, setPromoName] = useState("");
+  const [promoMinSpend, setPromoMinSpend] = useState("200");
+  const [promoMultiplier, setPromoMultiplier] = useState("3");
+  const [secondRate, setSecondRate] = useState("5");
+  const [promoProductId, setPromoProductId] = useState("");
 
   // Tab 03: POS / PX Go Multi-Item Cart & Scrap
   const [channel, setChannel] = useState<"POS_STORE" | "PX_GO_DELIVERY">(
@@ -194,9 +104,9 @@ export function MarketingWorkspace() {
         const batch = batchMap.get(inv.batch_id);
         const prod = batch ? productMap.get(batch.product_id) : undefined;
         if (!batch || !prod) return null;
-        const remainingHours = computeRemainingHours(batch.expiry_date, clockIso);
-        const tier = classifyNearExpiry(remainingHours, prod);
-        const xsgPromo = findXsgPromoForBatch(batch.id, tier, promotions);
+        const remainingHours = hoursLeft(batch.expiry_date, clockIso);
+        const tier = tierFor(remainingHours, prod);
+        const xsgPromo = xsgFor(batch.id,tier,promotions.filter(p=>activeAt(p,clockIso)));
         const effectivePrice = xsgPromo
           ? roundMoney(prod.selling_price * xsgPromo.discount_value)
           : prod.selling_price;
@@ -236,6 +146,10 @@ export function MarketingWorkspace() {
       enrichedInventory.filter((x) => x.inv.storage_location === "WAREHOUSE"),
     [enrichedInventory]
   );
+
+  const [expiryId, setExpiryId] = useState("");
+  const expiryOptions = Array.from(new Map(enrichedInventory.map(row => [row.batch.id, row])).values());
+  const selectedBatch = expiryOptions.find(row => row.batch.id === expiryId)?.batch;
 
   // Tab 01 FEFO allocation preview
   const fefoPlan = useMemo(() => {
@@ -279,7 +193,7 @@ export function MarketingWorkspace() {
 
   // Tab 03 Multi-item cart calculation
   const cartSummary = useMemo(() => {
-    const activePromos = promotions.filter((p) => p.is_active);
+    const activePromos = promotions.filter((p) => activeAt(p,clockIso));
     let subtotal = 0;
     let totalDiscount = 0;
     let hasExpired = false;
@@ -293,46 +207,7 @@ export function MarketingWorkspace() {
         if (stockRow.tier === "EXPIRED") hasExpired = true;
 
         const orig = roundMoney(stockRow.prod.selling_price * item.quantity);
-        const cands: Array<{ id: string; name: string; disc: number }> = [];
-
-        if (stockRow.xsgPromo && stockRow.tier !== "EXPIRED") {
-          const discUnit = roundMoney(
-            stockRow.prod.selling_price * stockRow.xsgPromo.discount_value
-          );
-          const disc = roundMoney(orig - roundMoney(discUnit * item.quantity));
-          if (disc > 0) {
-            cands.push({
-              id: stockRow.xsgPromo.id,
-              name: stockRow.xsgPromo.name,
-              disc,
-            });
-          }
-        }
-
-        for (const p of activePromos) {
-          const cond = p.target_condition ?? "";
-          if (!cond.includes(`PRODUCT:${stockRow.prod.id}`)) continue;
-          if (p.promo_type === "BOGO" && item.quantity >= 2) {
-            const disc = roundMoney(
-              Math.floor(item.quantity / 2) * stockRow.prod.selling_price
-            );
-            if (disc > 0) cands.push({ id: p.id, name: p.name, disc });
-          } else if (
-            p.promo_type === "DISCOUNT_RATE" &&
-            cond.includes("SECOND_ITEM_50_OFF") &&
-            item.quantity >= 2
-          ) {
-            const disc = roundMoney(
-              Math.floor(item.quantity / 2) *
-                stockRow.prod.selling_price *
-                (1 - p.discount_value)
-            );
-            if (disc > 0) cands.push({ id: p.id, name: p.name, disc });
-          }
-        }
-
-        cands.sort((a, b) => b.disc - a.disc);
-        const best = cands[0] ?? null;
+        const best=bestPrice(stockRow.prod,item.quantity,activePromos,stockRow.xsgPromo);
         const disc = best ? best.disc : 0;
         const lineFinal = roundMoney(orig - disc);
         subtotal = roundMoney(subtotal + orig);
@@ -376,7 +251,7 @@ export function MarketingWorkspace() {
       pointsMultiplier,
       hasExpired,
     };
-  }, [cart, salesFloorStock, promotions, memberId]);
+  }, [cart, salesFloorStock, promotions, memberId, clockIso]);
 
   const activeScrapOption =
     enrichedInventory.find((x) => x.inv.id === scrapInvId) ??
@@ -491,34 +366,22 @@ export function MarketingWorkspace() {
     }
   }
 
-  function switchPromoTemplate(tpl: "POINTS" | "BOGO" | "SECOND_50") {
-    setPromoTemplate(tpl);
-    const p = productMap.get(promoProductId) ?? products[0];
-    if (tpl === "POINTS") {
-      setPromoName(
-        `會員滿額贈點：單筆滿 NT$${promoMinSpend} 福利點數 ${promoMultiplier} 倍送`
-      );
-    } else if (tpl === "BOGO" && p) {
-      setPromoName(`會員專享：${p.name} 買一送一`);
-    } else if (p) {
-      setPromoName(`限時促銷：${p.name} 第二件五折`);
-    }
-  }
-
   async function handleCreatePromo(e: React.FormEvent) {
     e.preventDefault();
     if (!promoName.trim()) return;
     let promo_type: PromotionPromoType = "POINTS_MULTIPLIER";
     let discount_value = Number(promoMultiplier);
     let target_condition = `MIN_SPEND:${promoMinSpend};MEMBER_ONLY:true`;
-    if (promoTemplate === "BOGO") {
+    if(promoTemplate==="RATE"){
+      promo_type="DISCOUNT_RATE";discount_value=Number((Number(rate)/10).toFixed(2));target_condition="PRODUCT:"+promoProductId+";RULE:RATE";
+    }else if (promoTemplate === "BOGO") {
       promo_type = "BOGO";
       discount_value = 0.5;
       target_condition = `PRODUCT:${promoProductId};RULE:BOGO`;
-    } else if (promoTemplate === "SECOND_50") {
+    } else if (promoTemplate === "SECOND_RATE") {
       promo_type = "DISCOUNT_RATE";
-      discount_value = 0.5;
-      target_condition = `PRODUCT:${promoProductId};RULE:SECOND_ITEM_50_OFF`;
+      discount_value = Number((Number(secondRate) / 10).toFixed(2));
+      target_condition = `PRODUCT:${promoProductId};RULE:SECOND_ITEM_RATE`;
     }
     await mutate("/api/marketing", {
       action: "create_promo",
@@ -527,8 +390,8 @@ export function MarketingWorkspace() {
         promo_type,
         discount_value,
         target_condition,
-        start_date: "2026-12-01 00:00:00",
-        end_date: "2026-12-31 23:59:59",
+        start_date:start+" 00:00:00",
+        end_date:end+" 23:59:59",
       },
     });
   }
@@ -602,19 +465,8 @@ export function MarketingWorkspace() {
       <NoticeBanner notice={notice} onClose={clearNotice} />
 
       {/* Enterprise Header & Store / Clock Controls */}
-      <div className="mb-6"><div className="workTabs"><select
-              aria-label="門市營業時段"
-              value={clockIso}
-              onChange={(e) => setClockIso(e.target.value)}
-              className="px-input !w-auto text-xs font-semibold"
-            >
-              {CLOCK_PRESETS.map((c) => (
-                <option key={c.iso} value={c.iso}>
-                  時段：{c.label}（{c.sublabel}）
-                </option>
-              ))}
-            </select>
-          {(
+      <div className="mb-6"><div className="workTabs"><span className="sub">台灣時間 {clockIso.slice(0,16)}</span>
+{(
             [
               { id: "replenishment", label: "門市調撥與上架" },
               {
@@ -827,9 +679,9 @@ export function MarketingWorkspace() {
             <div className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-200 bg-slate-50 px-6 py-4">
               <div>
                 <h2 className="text-base font-bold text-slate-900">
-                  即期生鮮惜食光促銷管理（距離到期 ≤ 24 小時）
+                  惜食光促銷管理（距離到期 ≤ 24 小時）
                 </h2>
-                <p className="mt-0.5 text-xs text-slate-500">8 小時內建議 6 折，8 至 24 小時建議 8 折。過期品須報廢。</p>
+                <p className="mt-0.5 text-xs text-slate-500">到期日當天 16 點前貼 8 折，16 點後改貼 6 折。隔日停止銷售，轉入報廢。</p>
               </div>
               <button
                 type="button"
@@ -842,9 +694,49 @@ export function MarketingWorkspace() {
             </div>
 
             <div className="p-6">
-              {monitoredNearExpiry.length === 0 ? (
+              {u.can("promo.edit") && (
+                <form className="mb-5 flex flex-wrap items-end gap-3 border-b pb-5"
+                  onSubmit={async e => {
+                    e.preventDefault();
+                    if (!selectedBatch) return;
+                    const fields = new FormData(e.currentTarget);
+                    const ok = await mutate("/api/marketing", {
+                      action: "record_expiry",
+                      payload: {
+                        store_id: storeId, id: selectedBatch.id, previous: selectedBatch.expiry_date,
+                        expiry_date: fields.get("expiry_date"), reason: fields.get("reason")
+                      }
+                    });
+                    if (ok) { setClockIso(nowTimestamp()); setExpiryId(""); }
+                  }}>
+                  <label className="min-w-0 flex-1 basis-72">商品與批號
+                    <select required className="px-input" value={selectedBatch?.id ?? ""}
+                      onChange={e => setExpiryId(e.target.value)}>
+                      <option value="">請選擇庫存批號</option>
+                      {expiryOptions.map(({batch,prod}) => (
+                        <option key={batch.id} value={batch.id}>
+                          {prod.name} ／ {batch.batch_number} ／ {batch.expiry_date || "未填日期"}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <label>有效日期
+                    <input key={expiryId + selectedBatch?.expiry_date} className="px-input" required
+                      type="date" name="expiry_date" defaultValue={selectedBatch?.expiry_date ?? ""}
+                      min={selectedBatch?.manufacture_date || undefined} max={selectedBatch?.expiry_date || undefined}/>
+                  </label>
+                  <label>登錄原因
+                    <input key={expiryId} className="px-input" required maxLength={60} name="reason" placeholder="例如核對包裝日期"/>
+                  </label>
+                  <button className="px-btn px-btn-primary" disabled={busy || !selectedBatch}>儲存有效日期</button>
+                </form>
+              )}
+              {warehouseStock.some(r=>r.tier==="XSG_60"||r.tier==="XSG_80")&&<div className="mb-4 border-l-4 border-amber-500 pl-4">
+<strong>倉庫即期品 · 尚未上架</strong>
+{warehouseStock.filter(r=>r.tier==="XSG_60"||r.tier==="XSG_80").map(r=><div key={r.inv.id}>{r.prod.name}　{r.batch.batch_number}　{r.inv.quantity} {r.prod.unit}　{u.can("move.create")?<a className="underline" href={"/production?q="+encodeURIComponent(r.batch.batch_number)}>前往補貨</a>:"請通知庫存人員補貨"}</div>)}</div>}
+{monitoredNearExpiry.length === 0 ? (
                 <div className="rounded-xl border border-dashed border-px-ink/40 bg-px-paper/50 p-6 text-center text-xs text-neutral-600">
-                  目前時段賣場內無 24 小時內即期生鮮（請由頁首切換「門市模擬時鐘」測試不同時段）。
+                  賣場目前沒有即期或過期批號。當日到期的商品上架後會列在這裡。
                 </div>
               ) : (
                 <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
@@ -871,7 +763,7 @@ export function MarketingWorkspace() {
                                 alt={item.prod.name}
                                 width={44}
                                 height={44}
-                                className="h-11 w-11 rounded-lg border border-slate-200 object-contain"
+                                className="h-11 w-11 bg-white border border-slate-200 object-contain"
                               />
                               <div>
                                 <div className="text-sm font-bold">
@@ -956,7 +848,7 @@ export function MarketingWorkspace() {
                             <div className="grid grid-cols-2 gap-2">
                               <button
                                 type="button"
-                                disabled={busy}
+                                disabled={busy || item.tier!=="XSG_60"}
                                 onClick={() =>
                                   mutate("/api/marketing", {
                                     action: "apply_xsg_tags",
@@ -978,7 +870,7 @@ export function MarketingWorkspace() {
                               </button>
                               <button
                                 type="button"
-                                disabled={busy}
+                                disabled={busy || item.tier!=="XSG_80"}
                                 onClick={() =>
                                   mutate("/api/marketing", {
                                     action: "apply_xsg_tags",
@@ -1013,20 +905,20 @@ export function MarketingWorkspace() {
           <div className="grid gap-6 lg:grid-cols-12">
             <section className="px-card p-6 lg:col-span-5">
               <h3 className="text-lg font-bold">
-                新增會員促銷活動
+                新增促銷活動
               </h3>
-              <div className="mt-3 grid grid-cols-3 gap-2">
+              <div className="mt-3 grid grid-cols-2 gap-2">
                 {(
                   [
-                    { id: "POINTS", label: "滿額贈點" },
+                    { id:"RATE",label:"指定商品折扣" },{ id: "POINTS", label: "滿額贈點" },
                     { id: "BOGO", label: "買一送一" },
-                    { id: "SECOND_50", label: "第二件五折" },
+                    { id: "SECOND_RATE", label: "第二件折扣" },
                   ] as const
                 ).map((tpl) => (
                   <button
                     key={tpl.id}
                     type="button"
-                    onClick={() => switchPromoTemplate(tpl.id)}
+                    onClick={() => setPromoTemplate(tpl.id)}
                     className={`rounded-lg border border-slate-200 py-2 text-xs font-bold ${
                       promoTemplate === tpl.id
                         ? "bg-px-navy text-white"
@@ -1039,6 +931,16 @@ export function MarketingWorkspace() {
               </div>
 
               <form onSubmit={handleCreatePromo} className="mt-4 space-y-3">
+<div className="grid grid-cols-2 gap-3">
+<label>開始日期<input type="date" className="px-input" required value={start} onChange={e=>{setStart(e.target.value);if(end<e.target.value)setEnd(e.target.value)}}/></label>
+<label>結束日期<input type="date" className="px-input" min={start} required value={end} onChange={e=>setEnd(e.target.value)}/></label></div>
+{promoTemplate === "SECOND_RATE" && (
+  <label>第二件折數（例如 7 代表第二件七折）
+    <input type="number" className="px-input" required min="0.1" max="9.9" step="0.1"
+      value={secondRate} onChange={e => setSecondRate(e.target.value)} />
+  </label>
+)}
+{promoTemplate==="RATE"&&<label>折數（例如 8.5 代表 85 折）<input type="number" className="px-input" required min="0.1" max="9.9" step="0.1" value={rate} onChange={e=>setRate(e.target.value)}/></label>}
                 <div>
                   <label className="mb-1 block text-xs font-bold">
                     活動名稱
@@ -1046,7 +948,7 @@ export function MarketingWorkspace() {
                   <input
                     type="text"
                     required
-                    value={promoName}
+                    maxLength={80} placeholder="請輸入活動名稱" pattern=".*[^ ].*" value={promoName}
                     onChange={(e) => setPromoName(e.target.value)}
                     className="px-input"
                   />
@@ -1059,11 +961,10 @@ export function MarketingWorkspace() {
                       </label>
                       <input
                         type="number"
-                        min={100}
-                        step={50}
+                        required min={1} step={1}
                         value={promoMinSpend}
                         onChange={(e) =>
-                          setPromoMinSpend(Number(e.target.value) || 100)
+                          setPromoMinSpend(e.target.value)
                         }
                         className="px-input"
                       />
@@ -1075,10 +976,10 @@ export function MarketingWorkspace() {
                       <input
                         type="number"
                         min={2}
-                        max={10}
+                        required max={20}
                         value={promoMultiplier}
                         onChange={(e) =>
-                          setPromoMultiplier(Number(e.target.value) || 2)
+                          setPromoMultiplier(e.target.value)
                         }
                         className="px-input"
                       />
@@ -1091,20 +992,12 @@ export function MarketingWorkspace() {
                     </label>
                     <select
                       value={promoProductId}
-                      onChange={(e) => {
-                        setPromoProductId(e.target.value);
-                        const p = productMap.get(e.target.value);
-                        if (p) {
-                          setPromoName(
-                            promoTemplate === "BOGO"
-                              ? `會員專享：${p.name} 買一送一`
-                              : `限時促銷：${p.name} 第二件五折`
-                          );
-                        }
-                      }}
+                      required
+                      onChange={(e) => setPromoProductId(e.target.value)}
                       className="px-input"
                     >
-                      {products.map((p) => (
+                      <option value="">請選擇商品</option>
+                      {products.filter(p=>p.is_active).map((p) => (
                         <option key={p.id} value={p.id}>
                           {p.name}（原價 NT${p.selling_price}）
                         </option>
@@ -1117,7 +1010,7 @@ export function MarketingWorkspace() {
                   disabled={busy}
                   className="px-btn px-btn-navy w-full"
                 >
-                  建立並立即啟用促銷活動
+                  建立活動
                 </button>
               </form>
             </section>
@@ -1133,8 +1026,7 @@ export function MarketingWorkspace() {
                     <div className="min-w-0 flex-1">
                       <div className="font-bold">{promo.name}</div>
                       <div className="font-mono text-[11px] text-neutral-600 break-all">
-                        {promo.id} · {labelZh(promo.promo_type)} · 數值{" "}
-                        {promo.discount_value} · {promo.target_condition ?? "無"}
+                        {promo.start_date.slice(0,10)} 至 {promo.end_date.slice(0,10)} · {promo.promo_type==="DISCOUNT_RATE"?(promo.target_condition?.includes("RULE:SECOND_ITEM_") ? "第二件 " : "") + Number((promo.discount_value*10).toFixed(1))+" 折":labelZh(promo.promo_type)}
                       </div>
                     </div>
                     <button
@@ -1152,7 +1044,7 @@ export function MarketingWorkspace() {
                           : "bg-white text-neutral-500"
                       }`}
                     >
-                      {promo.is_active ? "啟用中" : "已停用"}
+                      {!promo.is_active?"已停用":activeAt(promo,clockIso)?"進行中":promo.start_date.slice(0,10)>todayDate()?"尚未開始":"非活動期間"}
                     </button>
                   </div>
                 ))}
@@ -1203,7 +1095,7 @@ export function MarketingWorkspace() {
               </div>
 
               <div className="mt-4 grid gap-3 sm:grid-cols-2">
-                {salesFloorStock.map((row) => {
+                {salesFloorStock.filter(row=>row.prod.is_active||row.tier==="EXPIRED").map((row) => {
                   const isExp = row.tier === "EXPIRED";
                   const inCart =
                     cart.find((c) => c.inventory_id === row.inv.id)?.quantity ??
@@ -1225,7 +1117,7 @@ export function MarketingWorkspace() {
                           alt={row.prod.name}
                           width={44}
                           height={44}
-                          className="h-11 w-11 rounded-lg border border-slate-200 object-contain"
+                          className="h-11 w-11 bg-white border border-slate-200 object-contain"
                         />
                         <div className="min-w-0 flex-1 text-xs">
                           <div className="font-bold">{row.prod.name}</div>

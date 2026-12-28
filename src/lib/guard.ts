@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { secure } from "./auth";
 import { readDb } from "./db";
 import { allowed, Identity } from "./policy";
-import { isMysqlEnabled } from "./mysql";
+
 import { todayDate } from "./formatters";
 const rules: Record<string, Record<string, string>> = {
   production: {
@@ -17,6 +17,7 @@ const rules: Record<string, Record<string, string>> = {
     approve_count: "count.approve",
     reject_count: "count.reject",
     replenish: "move.create",
+    correct_expiry:"master.edit",
     create_product: "master.create",
     create_supplier: "master.create",
     edit_product: "master.edit",
@@ -27,6 +28,7 @@ const rules: Record<string, Record<string, string>> = {
   marketing: {
     checkout: "sales.create",
     scrap: "sales.edit",
+    record_expiry: "promo.edit",
     create_promo: "promo.create",
     toggle_promo: "promo.edit",
     apply_xsg_tags: "promo.edit",
@@ -63,9 +65,9 @@ export async function scope(u: Identity) {
   const hr = can("hr"),
     pay = can("pay"),
     finance = can("finance"),
-    sales = can("sales"),
+    pos=can("pos"), sales = can("sales"),
     inv =
-      can("inventory") ||
+      pos || can("inventory") ||
       can("move") ||
       can("count") ||
       sales ||
@@ -98,7 +100,7 @@ export async function scope(u: Identity) {
         d.sales_orders.some((y) => y.id === x.order_id),
       )
     : [];
-  d.promotions = sales || can("promo") ? d.promotions : [];
+  d.promotions = pos || sales || can("promo") ? d.promotions : [];
   d.scrap_records = sales ? d.scrap_records.filter(store) : [];
   d.inventory = inv ? d.inventory.filter(store) : [];
   d.product_batches = d.product_batches.filter(
@@ -106,6 +108,10 @@ export async function scope(u: Identity) {
       d.inventory.some((y) => y.batch_id === x.id) ||
       d.sales_order_items.some((y) => y.batch_id === x.id),
   );
+  if(pos&&!sales&&!can("inventory")){
+    d.inventory=d.inventory.filter(i=>i.storage_location==="SALES_FLOOR"&&i.quantity>0);
+    d.product_batches=d.product_batches.filter(b=>d.inventory.some(i=>i.batch_id===b.id)).map(b=>({...b,unit_cost:0}));
+  }
   d.replenishment_records = can("move")
     ? d.replenishment_records.filter(store)
     : [];
@@ -159,7 +165,7 @@ export function operation(
 ) {
   return secure(req, async (u, b) => {
     const a = b.action,
-      k = rules[mod][a],
+      k = mod==="marketing"&&a==="checkout"&&allowed(u,"pos.create")?"pos.create":rules[mod][a],
       p = (b.payload ??= {}),
       deny = (error = "無操作權限或單據不在目前門市") =>
         NextResponse.json({ error }, { status: 403 });
@@ -176,7 +182,10 @@ export function operation(
     if (mod === "production" || mod === "marketing") {
       p.store_id = u.store;
       p.employee_id = u.emp;
-      if (mod === "production") p.reference_date = todayDate();
+      p.reference_date=todayDate();
+      if(k==="pos.create"){p.channel="POS_STORE";if(!Number.isFinite(p.quoted_total))return deny("請確認應收金額")}
+      if((a==="correct_expiry"||a==="record_expiry")&&!d.inventory.some(x=>x.batch_id===id&&x.quantity>0))return deny();
+      if(a==="purchase_receive"&&!d.purchase_orders.some(x=>x.id===p.purchase_order_id))return deny();
       if (
         (a.endsWith("_purchase") &&
           !["submit_purchase", "save_purchase"].includes(a)) ||
@@ -202,8 +211,6 @@ export function operation(
         !d.stock_counts.some((x) => x.id === id && x.employee_id !== u.emp)
       )
         return deny("不可覆核本人或其他門市單據");
-      if (a === "stock_count" && isMysqlEnabled() && p.difference_reason&&!/^\d{1,10}$/.test(String(p.difference_reason)))
-        return deny("MySQL 差異原因只接受數字代碼，請先向主管確認代碼");
       if (
         a === "apply_xsg_tags" &&
         !p.batch_ids?.every((id: string) =>
