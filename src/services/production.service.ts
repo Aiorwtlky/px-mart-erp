@@ -1,3 +1,4 @@
+import {validDate} from "@/lib/pricing";
 import { readDb, writeDb, type ErpDatabase } from "@/lib/db";
 import { makeId, nowTimestamp, roundMoney, todayDate } from "@/lib/formatters";
 import {
@@ -30,6 +31,7 @@ export async function createProduct(input: {
   }
   if (!input.name.trim() || !input.barcode.trim() || !(input.selling_price > 0))
     throw Error("請檢查品名、條碼及售價");
+  if(!Number.isSafeInteger(input.shelf_life_days)||input.shelf_life_days<1||input.shelf_life_days>3650||!input.unit.trim()||!input.category.trim()||!["AMBIENT","CHILLED","FROZEN"].includes(input.storage_type))throw Error("請確認類別、單位、溫層與保存天數");
   const prod: Product = {
     id: makeId("PROD"),
     barcode: input.barcode,
@@ -101,7 +103,7 @@ function validatePurchase(db: ErpDatabase, input: PurchaseInput) {
     throw new Error("找不到供應商");
   if (
     !db.employees.some(
-      (e) => e.id === input.employee_id && e.store_id === input.store_id,
+      (e) => e.id === input.employee_id && (e.store_id === input.store_id || (e.department==="總經理室" && e.store_id==="STORE-HQ-000")),
     )
   )
     throw new Error("找不到門市操作員");
@@ -314,7 +316,7 @@ export async function createPurchaseAndReceive(input: {
   if (
     input.manufacture_date &&
     (!/^\d{4}-\d{2}-\d{2}$/.test(input.manufacture_date) ||
-      input.manufacture_date > dStr ||
+      !validDate(input.manufacture_date)||input.manufacture_date>input.expiry_date||input.manufacture_date > dStr ||
       !Number.isFinite(Date.parse(input.manufacture_date)))
   )
     throw Error("製造日期不正確");
@@ -420,6 +422,7 @@ export async function replenishToSalesFloor(input: {
   const batch = db.product_batches.find((b) => b.id === whInv.batch_id);
   if (!batch || (batch.expiry_date && batch.expiry_date < todayDate()))
     throw new Error("此批號已過期或不存在");
+  if(!db.products.some(p=>p.id===batch.product_id&&p.is_active))throw Error("商品已停用");
   if (whInv.quantity < input.replenishment_qty) {
     throw new Error(`倉庫庫存不足：目前僅剩 ${whInv.quantity}`);
   }
@@ -654,4 +657,23 @@ export async function editMaster(
     });
   }
   await writeDb(db);
+}
+
+export async function correctExpiry(input:{id:string;store_id:string;expiry_date:string;previous:string|null;reason:string}, marketingOnly=false){
+  const db=await readDb(),b=db.product_batches.find(x=>x.id===input.id);
+  if(!b||!db.inventory.some(i=>i.store_id===input.store_id&&i.batch_id===input.id&&i.quantity>0))throw Error("找不到本店批號");
+  if(db.inventory.some(i=>i.batch_id===b.id&&i.store_id!==input.store_id))throw Error("跨店共用批號須先核對各店庫存");
+  if(marketingOnly && b.expiry_date && input.expiry_date>b.expiry_date)
+    throw Error("行銷人員不可延長有效期限，請由庫存管理人員核對包裝");
+  if(b.expiry_date!==input.previous)throw Error("批號已更新，請重新載入");
+  if(!validDate(input.expiry_date)||input.expiry_date===b.expiry_date||input.expiry_date<(b.manufacture_date||""))throw Error("請核對包裝上的製造日與有效日期");
+  if(b.expiry_date&&b.expiry_date<todayDate()&&input.expiry_date>=todayDate())throw Error("過期批號不可重新上架");
+  if(!input.reason?.trim()||input.reason.length>60)throw Error("請填寫更正原因（60 字以內）");
+  b.expiry_date=input.expiry_date;
+  for(const promo of db.promotions.filter(p=>p.id.startsWith("PROMO-XSG-"))){
+    const [head,list]=promo.target_condition?.split("BATCHES:")??[];
+    if(list)promo.target_condition=head+"BATCHES:"+list.split(",").filter(id=>id!==b.id).join(",");
+  }
+  await writeDb(db);
+  return b;
 }

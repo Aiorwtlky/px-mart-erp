@@ -23,7 +23,7 @@ export function SiteHeader() {
   const u = useUser();
   const pathname = usePathname();
   const items = NAV_ITEMS.map((i) => {
-    if (access(u, i.href)) return i;
+    if (access(u, i.href)) return i.href==="/marketing"&&u.roleId==="cashier"?{...i,label:"櫃台結帳"}:i;
     const child = [...PROD_TABS, ...FINANCE_TABS].find(
       (t) => t.href.startsWith(i.href + "/") && access(u, t.href),
     );

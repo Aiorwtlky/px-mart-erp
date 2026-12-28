@@ -1,10 +1,12 @@
 "use client";
+import {Register} from "@/components/Register";
 import Link from "next/link";
 import { useUser } from "@/components/Session";
 import { useErpData } from "@/hooks/useErpData";
 import { todayDate, getStoreLabel, formatNtd } from "@/lib/formatters";
 import { access, pages } from "@/lib/policy";
-export default function Home() {
+export default function Home(){const u=useUser();return u.can("pos.read")?<Register/>:<Overview/>}
+function Overview() {
   const u = useUser(),
     { snapshot, notice } = useErpData();
   if (!snapshot) return <p>{notice?.text || "載入工作清單…"}</p>;
@@ -29,7 +31,7 @@ export default function Home() {
       ],
       ["今日交易", sales.length, "/marketing"],
     );
-  if (u.can("procure.read")) {
+  if (u.can("procure.read")||u.can("receive.read")) {
     metrics.push(
       ["待審採購", m.length, p + "?status=SUBMITTED"],
       ["待到貨", r.length, p + "?status=open"],

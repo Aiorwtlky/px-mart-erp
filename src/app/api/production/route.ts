@@ -7,7 +7,7 @@ import {
   editMaster,
   approvePurchase,
   approveStockCount,
-  createProduct,
+  createProduct, correctExpiry,
   createPurchaseAndReceive,
   createSupplier,
   replenishToSalesFloor,
@@ -21,6 +21,8 @@ export async function POST(req: Request) {
         case "edit_supplier":
           await editMaster(body.action, body.payload);
           return NextResponse.json({ message: "已更新主檔" });
+        case "correct_expiry":
+          return NextResponse.json({data:await correctExpiry(body.payload),message:"已更正批號效期，請重新確認惜食光貼標"});
         case "create_product": {
           const prod = await createProduct(body.payload);
           return NextResponse.json({

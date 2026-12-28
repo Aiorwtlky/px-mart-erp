@@ -43,6 +43,7 @@
   font-size: 14px;
 }
 .shelf .photo {
+  background: white;
   height: 220px;
   width: 100%;
   object-fit: contain;

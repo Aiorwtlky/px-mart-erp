@@ -1,0 +1,4 @@
+# The repository now contains the complete app and product photos.
+# Keep the service-specific start commands and database settings in Railway.
+[build]
+buildCommand = "npm run build"

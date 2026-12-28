@@ -1,4 +1,5 @@
 export const labels: Record<string, string> = {
+  pos: "櫃台結帳",
   inventory: "庫存查詢",
   procure: "採購管理",
   receive: "到貨驗收",
@@ -28,6 +29,12 @@ export const roles: Record<string, string> = {
   hr: "人力資源",
   marketing: "銷售與行銷",
   production: "生產製造",
+  cashier:"收銀人員",
+  stocker:"理貨人員",
+  supervisor:"門市店長",
+  manager: "總經理",
+  staff: "門市員工",
+  production_review: "生產製造（覆核）",
   admin: "系統管理員",
 };
 export const defaults: Record<string, string> = {
@@ -36,7 +43,13 @@ export const defaults: Record<string, string> = {
   marketing:
     "sales.read sales.create sales.edit promo.read promo.create promo.edit",
   production:
-    "inventory.read inventory.export procure.read procure.create procure.submit procure.void procure.approve procure.reject receive.read receive.create move.read move.create count.read count.submit count.approve count.reject master.read master.create master.edit",
+    "inventory.read inventory.export procure.read procure.create procure.submit procure.void receive.read receive.create move.read move.create count.read count.submit master.read master.create master.edit",
+  cashier:"pos.read pos.create",
+  stocker:"inventory.read move.read move.create count.read count.submit",
+  supervisor:"inventory.read inventory.export procure.read procure.approve procure.reject receive.read move.read count.read count.approve count.reject sales.read sales.edit promo.read",
+  manager:"inventory.* procure.* receive.* move.* count.* master.* sales.* promo.* hr.* salary.* finance.* pay.*",
+  staff:"inventory.read receive.read receive.create",
+  production_review:"inventory.read procure.read procure.approve procure.reject receive.read count.read count.approve count.reject master.read",
   admin: "admin.*",
 };
 export function expand(s: string) {
@@ -47,6 +60,7 @@ export function expand(s: string) {
     );
 }
 export type Identity = {
+  roleId?:string;
   login: string;
   name: string;
   emp: string;
@@ -63,7 +77,7 @@ export function allowed(u: Identity, k: string) {
 }
 export const pages: Record<string, [string, string, string]> = {
   "/": ["工作首頁", "", "首頁"],
-  "/marketing": ["門市銷售與促銷", "sales promo", "銷售與行銷"],
+  "/marketing": ["門市銷售與促銷", "sales promo pos", "銷售與行銷"],
   "/production": ["庫存查詢", "inventory", "生產與庫存"],
   "/production/procurement": [
     "採購與到貨驗收",
